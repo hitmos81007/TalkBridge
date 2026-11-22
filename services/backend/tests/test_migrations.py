@@ -4,32 +4,27 @@ Ensures migrations generate correct PostgreSQL DDL without depending on a runnin
 """
 
 from pathlib import Path
+
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-import pytest
 
 from app.db.session import get_database_url
 
 
 def test_alembic_configuration_and_head_revision():
-    """Verify that Alembic configuration resolves and 001_initial_schema is head."""
+    """Verify that Alembic configuration resolves and 002_enable_rls is head."""
     backend_dir = Path(__file__).resolve().parent.parent
     alembic_cfg = Config(str(backend_dir / "alembic.ini"))
     script = ScriptDirectory.from_config(alembic_cfg)
 
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "001_initial_schema"
+    assert heads[0] == "002_enable_rls"
 
 
 def test_migration_contains_all_six_tables():
     """Verify that the initial migration script creates and drops all six tables."""
-    migration_file = (
-        Path(__file__).resolve().parent.parent
-        / "alembic"
-        / "versions"
-        / "001_initial_schema.py"
-    )
+    migration_file = Path(__file__).resolve().parent.parent / "alembic" / "versions" / "001_initial_schema.py"
     assert migration_file.exists(), "Initial migration file does not exist!"
 
     content = migration_file.read_text(encoding="utf-8")

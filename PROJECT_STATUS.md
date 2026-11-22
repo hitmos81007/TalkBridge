@@ -62,13 +62,20 @@
   - Executed live migration (`uv run alembic upgrade head`) creating all 6 tables, primary keys, foreign keys with cascades, language constraints, room uniqueness, and partial indexes.
   - Enabled Row Level Security (RLS) on all 6 tables to prevent unauthorized public PostgREST API access.
   - Verified 27/27 automated tests passing, including live transactional integration tests verifying PostgreSQL check constraints and alembic versioning.
+- [x] **Task 2.5 (Hour 12):** Typed API Contracts, Development Quality Automation and Local Run Instructions:
+  - Created forward-only Alembic migration `002_enable_rls` ensuring reproducible RLS across all 6 tables in revision history.
+  - Applied `002_enable_rls` live to Supabase PostgreSQL (`alembic current` -> `002_enable_rls (head)`).
+  - Implemented typed Pydantic v2 schemas for preferences, device registration, calls, and structured errors.
+  - Configured Ruff linting and formatting; reformatted all backend files cleanly with zero lint errors.
+  - Resolved `StarletteDeprecationWarning`; organized test suite with pytest markers.
+  - Full test suite: 39 tests passing with 0 warnings (33 credential-independent unit tests, 6 live PostgreSQL integration tests).
+  - Created GitHub Actions workflow `.github/workflows/backend-ci.yml`.
+  - Comprehensive local development instructions added to `services/backend/README.md`.
 
 ---
 
 ## 3. Pending Milestones in Phase 2
 
-- [ ] **Hour 12:** Lint/test commands, typed request/response models, and local run instructions.
-- [ ] **Hour 12:** Lint/test commands, typed request/response models, and local run instructions.
 - [ ] **Hours 13–18:** Onboarding flow, call dialer validation, active call screen mock, device credentials, and Firebase setup.
 
 ---

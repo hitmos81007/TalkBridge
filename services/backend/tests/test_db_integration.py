@@ -5,18 +5,22 @@ Tests transaction rollback, schema presence, and constraint enforcement.
 """
 
 import uuid
+
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
-from app.db.session import get_database_url, get_engine, get_sessionmaker
+
+from app.db.session import get_database_url, get_sessionmaker
 from app.models.device import AppDevice, UserPreference
-from app.models.call import CallSession
 
 # Only run if a valid PostgreSQL DATABASE_URL is available
-pytestmark = pytest.mark.skipif(
-    get_database_url() is None,
-    reason="Live PostgreSQL database is not configured in environment.",
-)
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(
+        get_database_url() is None,
+        reason="Live PostgreSQL database is not configured in environment.",
+    ),
+]
 
 
 @pytest.fixture(scope="module")
@@ -42,11 +46,7 @@ def test_live_postgres_connection_and_identity(db_session):
 
 def test_live_schema_all_six_tables_exist(db_session):
     """Verify that all six TalkBridge tables exist in the live database."""
-    tables_query = text("""
-        SELECT table_name 
-        FROM information_schema.tables 
-        WHERE table_schema = 'public'
-    """)
+    tables_query = text("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")
     rows = db_session.execute(tables_query).fetchall()
     table_names = {r[0] for r in rows}
     expected_tables = {
@@ -62,9 +62,23 @@ def test_live_schema_all_six_tables_exist(db_session):
 
 
 def test_live_alembic_version_is_head(db_session):
-    """Verify that the live database version matches Alembic revision 001_initial_schema."""
+    """Verify that the live database version matches Alembic revision 002_enable_rls."""
     version = db_session.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    assert version == "001_initial_schema"
+    assert version == "002_enable_rls"
+
+
+def test_live_rls_enabled_on_all_tables(db_session):
+    """Verify that Row Level Security is active on all six public tables."""
+    rls_query = text(
+        "SELECT relname, relrowsecurity FROM pg_class "
+        "JOIN pg_namespace ON pg_namespace.oid = pg_class.relnamespace "
+        "WHERE pg_namespace.nspname = 'public' "
+        "AND relname IN ('app_devices', 'device_push_tokens', 'user_preferences', 'call_sessions', 'call_events', 'webhook_events')"
+    )
+    rows = db_session.execute(rls_query).fetchall()
+    assert len(rows) == 6
+    for row in rows:
+        assert row[1] is True, f"RLS is not enabled on table {row[0]}"
 
 
 def test_live_status_check_constraint_enforced(db_session):

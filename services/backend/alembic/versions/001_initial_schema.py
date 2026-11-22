@@ -5,6 +5,7 @@ Revises:
 Create Date: 2026-11-22
 
 """
+
 from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
@@ -92,7 +93,10 @@ def upgrade() -> None:
         sa.Column("end_reason", sa.String(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.CheckConstraint("direction IN ('outgoing', 'incoming')", name="check_call_session_direction"),
-        sa.CheckConstraint("status IN ('created', 'ringing', 'waiting_for_app', 'connecting', 'active', 'ending', 'ended', 'failed', 'expired')", name="check_call_session_status"),
+        sa.CheckConstraint(
+            "status IN ('created', 'ringing', 'waiting_for_app', 'connecting', 'active', 'ending', 'ended', 'failed', 'expired')",
+            name="check_call_session_status",
+        ),
         sa.CheckConstraint("mode IN ('passthrough', 'translated')", name="check_call_session_mode"),
         sa.CheckConstraint("my_language IN ('ta-IN', 'te-IN')", name="check_call_session_my_language"),
         sa.CheckConstraint("other_language IN ('ta-IN', 'te-IN')", name="check_call_session_other_language"),
@@ -119,7 +123,9 @@ def upgrade() -> None:
         sa.Column("id", postgresql.UUID(as_uuid=True), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("call_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("event_type", sa.String(), nullable=False),
-        sa.Column("metadata", postgresql.JSONB(astext_type=sa.Text()), server_default=sa.text("'{}'::jsonb"), nullable=False),
+        sa.Column(
+            "metadata", postgresql.JSONB(astext_type=sa.Text()), server_default=sa.text("'{}'::jsonb"), nullable=False
+        ),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.ForeignKeyConstraint(["call_id"], ["call_sessions.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
@@ -139,7 +145,9 @@ def upgrade() -> None:
         sa.Column("received_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.Column("processed_at", sa.DateTime(timezone=True), nullable=True),
         sa.CheckConstraint("provider IN ('exotel', 'livekit')", name="check_webhook_event_provider"),
-        sa.CheckConstraint("status IN ('received', 'processed', 'failed', 'ignored')", name="check_webhook_event_status"),
+        sa.CheckConstraint(
+            "status IN ('received', 'processed', 'failed', 'ignored')", name="check_webhook_event_status"
+        ),
         sa.ForeignKeyConstraint(["call_id"], ["call_sessions.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
@@ -152,17 +160,6 @@ def upgrade() -> None:
         unique=True,
         postgresql_where=sa.text("external_event_id IS NOT NULL"),
     )
-
-    # Enable Row Level Security (RLS) on all public tables to protect data from public PostgREST API access
-    for table in [
-        "app_devices",
-        "device_push_tokens",
-        "user_preferences",
-        "call_sessions",
-        "call_events",
-        "webhook_events",
-    ]:
-        op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
 
 
 def downgrade() -> None:

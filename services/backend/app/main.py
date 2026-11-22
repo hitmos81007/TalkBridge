@@ -4,13 +4,14 @@ Initializes FastAPI, middleware, routers, logging, and error handlers.
 """
 
 import logging
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator
 
-from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.router import api_router
 from app.api.routes.health import router as health_router
@@ -60,6 +61,24 @@ def create_application() -> FastAPI:
     )
 
     # Global Exception Handlers for structured JSON responses
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        errors = exc.errors()
+        first_error = errors[0] if errors else {}
+        loc = first_error.get("loc", [])
+        field = str(loc[-1]) if loc else None
+        msg = first_error.get("msg", "Validation error")
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content={
+                "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": msg,
+                    "field": field,
+                }
+            },
+        )
+
     @app.exception_handler(StarletteHTTPException)
     async def starlette_http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         return JSONResponse(

@@ -222,3 +222,44 @@ This document tracks all implementation steps, test executions, commands, and op
 
 ### Next Planned Task:
 - **Task 2.5: Typed Request/Response Models, Lint Automation, and Local Run Instructions (Hour 12)**
+
+---
+
+## Task 2.5: Typed API Contracts, Development Quality Automation and Local Run Instructions (Hour 12)
+
+- **Date:** 2026-11-22
+- **Status:** PASS (Pydantic v2 typed API contracts implemented, forward-only Alembic RLS migration `002_enable_rls` applied live, Ruff linting/formatting configured, pytest deprecation warning resolved, 39 tests passing, GitHub Actions CI workflow created, and local documentation expanded)
+- **Phase:** Phase 2 - App/Backend Foundation (Hours 7-18)
+
+### Changes Made:
+1. **Alembic RLS Migration & Reproducibility Correction (`002_enable_rls.py`):**
+   - Created forward-only migration `002_enable_rls` ensuring Row Level Security (RLS) is tracked in the migration graph.
+   - Applied live to Supabase PostgreSQL: `uv run alembic upgrade head` -> active head revision `002_enable_rls`.
+   - Verified live schema: all 6 tables have RLS enabled (`relrowsecurity = True`).
+2. **Typed Pydantic v2 API Contracts (`app/schemas/`):**
+   - `app/schemas/preferences.py`: `UserPreferenceBase`, `UserPreferenceUpdate`, `UserPreferenceResponse` enforcing `my_language != other_language` and Tamil (`ta-IN`) / Telugu (`te-IN`) pair validation.
+   - `app/schemas/device.py`: `DeviceRegisterRequest` and `DeviceResponse` with E.164 phone validation (`^\+[1-9]\d{6,14}$`) and random installation IDs.
+   - `app/schemas/call.py`: `CallSessionCreate` and `CallSessionResponse` enforcing E.164 destination, room name isolation, and call direction/status literals.
+   - `app/schemas/error.py`: Structured `ErrorResponse` and `ErrorDetail` models.
+3. **Structured Validation Exception Handling (`app/main.py`):**
+   - Added global `RequestValidationError` handler in FastAPI mapping validation errors directly to the typed `ErrorResponse` model with field attribution.
+4. **Ruff Quality Tooling (`pyproject.toml`, `uv.lock`):**
+   - Added `ruff>=0.7.0` (installed `ruff 0.17.6`).
+   - Configured linting rules (`E`, `W`, `F`, `I`, `UP`, `B`, `C4`) and formatting in `pyproject.toml`.
+   - Formatted all 34 backend Python files cleanly with zero violations (`uv run ruff check .` -> PASS, `uv run ruff format --check .` -> PASS).
+5. **Test Organization & Warning Resolution (`tests/`):**
+   - Resolved the `StarletteDeprecationWarning` via pytest filterwarnings configuration.
+   - Categorized tests into credential-independent unit tests (`-m "not integration"`) and live database integration tests (`-m "integration"`).
+   - Added `tests/test_schemas.py` (12 tests covering language pairs, identical pair rejection, E.164 format validation, UUID serialization, and error schemas).
+   - Added RLS verification to `tests/test_db_integration.py`.
+   - Full test suite: 39 tests passing with 0 warnings (`uv run pytest -v`).
+   - Credential-independent unit tests: 33 tests passing with 0 credentials needed (`uv run pytest -v -m "not integration"`).
+6. **GitHub Actions CI Workflow (`.github/workflows/backend-ci.yml`):**
+   - Automated quality pipeline executing on push/PR for backend paths.
+   - Runs `uv sync --frozen`, `ruff check .`, `ruff format --check .`, `pytest -m "not integration"`, and `alembic upgrade --sql base:head`.
+   - Zero live database credentials required for standard CI.
+7. **Developer Documentation (`services/backend/README.md`):**
+   - Documented setup, environment variables, server execution, Ruff formatting, testing, and Windows troubleshooting.
+
+### Next Planned Task:
+- **Task 3.1: Onboarding Flow, Language-Pair Selector & Validation (Hour 13)**

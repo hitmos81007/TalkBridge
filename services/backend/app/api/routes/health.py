@@ -1,6 +1,7 @@
 """Health and readiness route handlers."""
 
 from fastapi import APIRouter, Depends
+
 from app.core.config import Settings, get_settings
 from app.schemas.health import HealthResponse, ReadinessResponse
 

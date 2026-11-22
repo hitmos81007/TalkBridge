@@ -5,7 +5,8 @@ Strictly implements Document 05 specifications.
 
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
+
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
@@ -17,7 +18,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.db.base import Base
+
+if TYPE_CHECKING:
+    from app.models.call import CallSession
 
 
 class WebhookEvent(Base):
@@ -25,6 +30,7 @@ class WebhookEvent(Base):
     Tracks external webhook events from Exotel and LiveKit for idempotency.
     Never stores unredacted payloads, audio or conversational transcripts.
     """
+
     __tablename__ = "webhook_events"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -34,8 +40,8 @@ class WebhookEvent(Base):
         server_default=text("gen_random_uuid()"),
     )
     provider: Mapped[str] = mapped_column(String, nullable=False)
-    external_event_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-    call_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+    external_event_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    call_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("call_sessions.id", ondelete="SET NULL"),
         nullable=True,
@@ -53,7 +59,7 @@ class WebhookEvent(Base):
         nullable=False,
         server_default=func.now(),
     )
-    processed_at: Mapped[Optional[datetime]] = mapped_column(
+    processed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )

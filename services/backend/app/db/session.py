@@ -4,19 +4,21 @@ Supports PostgreSQL via psycopg 3 with synchronous connection pooling.
 """
 
 import logging
-from typing import Generator, Optional
+from collections.abc import Generator
+
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import sessionmaker, Session
+from sqlalchemy.orm import Session, sessionmaker
+
 from app.core.config import get_settings
 
 logger = logging.getLogger("talkbridge.db")
 
-_engine: Optional[Engine] = None
-_SessionLocal: Optional[sessionmaker] = None
+_engine: Engine | None = None
+_SessionLocal: sessionmaker | None = None
 
 
-def get_database_url() -> Optional[str]:
+def get_database_url() -> str | None:
     """
     Retrieves and normalizes the database connection URL.
     Ensures postgresql+psycopg dialect is used for PostgreSQL connections.
@@ -34,13 +36,15 @@ def get_database_url() -> Optional[str]:
 
     # Validate that it is a supported database URI
     if not url.startswith("postgresql"):
-        logger.warning("DATABASE_URL is set but does not use a PostgreSQL scheme (found scheme: %s).", url.split(':')[0])
+        logger.warning(
+            "DATABASE_URL is set but does not use a PostgreSQL scheme (found scheme: %s).", url.split(":")[0]
+        )
         return None
 
     return url
 
 
-def get_engine() -> Optional[Engine]:
+def get_engine() -> Engine | None:
     """
     Initializes and returns the SQLAlchemy engine singleton.
     Returns None if DATABASE_URL is not configured or invalid.
@@ -66,7 +70,7 @@ def get_engine() -> Optional[Engine]:
         return None
 
 
-def get_sessionmaker() -> Optional[sessionmaker]:
+def get_sessionmaker() -> sessionmaker | None:
     """Returns the sessionmaker singleton bound to the database engine."""
     global _SessionLocal
     if _SessionLocal is not None:
@@ -80,7 +84,7 @@ def get_sessionmaker() -> Optional[sessionmaker]:
     return _SessionLocal
 
 
-def get_db() -> Generator[Optional[Session], None, None]:
+def get_db() -> Generator[Session | None, None, None]:
     """
     FastAPI dependency yielding a database session.
     Yields None if database is not configured.

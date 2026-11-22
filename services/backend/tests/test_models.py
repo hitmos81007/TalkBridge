@@ -3,13 +3,12 @@ Unit tests for SQLAlchemy models, metadata constraints, and privacy architecture
 Strictly verifies compliance with Document 05 without mocking PostgreSQL types with SQLite.
 """
 
-import pytest
-from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Index, UniqueConstraint
+from sqlalchemy import CheckConstraint, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.db.base import Base
+from app.models.call import CallEvent, CallSession
 from app.models.device import AppDevice, DevicePushToken, UserPreference
-from app.models.call import CallSession, CallEvent
 from app.models.webhook import WebhookEvent
 
 
@@ -56,7 +55,9 @@ def test_app_devices_model_schema():
     for c in table.constraints:
         if isinstance(c, UniqueConstraint):
             uq_columns.extend([col.name for col in c.columns])
-    assert "installation_id" in uq_columns or any(idx.unique for idx in table.indexes if "installation_id" in idx.columns)
+    assert "installation_id" in uq_columns or any(
+        idx.unique for idx in table.indexes if "installation_id" in idx.columns
+    )
 
 
 def test_device_push_tokens_model_schema():

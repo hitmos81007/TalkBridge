@@ -5,7 +5,8 @@ Strictly implements Document 05 specifications.
 
 import uuid
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
+
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
@@ -17,7 +18,12 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.db.base import Base
+
+if TYPE_CHECKING:
+    from app.models.device import AppDevice
+    from app.models.webhook import WebhookEvent
 
 
 class CallSession(Base):
@@ -25,6 +31,7 @@ class CallSession(Base):
     Canonical call session linking mobile participant and PSTN participant.
     Maintains isolation across tb-{call_id}-app and tb-{call_id}-pstn rooms.
     """
+
     __tablename__ = "call_sessions"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -55,21 +62,21 @@ class CallSession(Base):
     my_language: Mapped[str] = mapped_column(String, nullable=False)
     other_language: Mapped[str] = mapped_column(String, nullable=False)
 
-    caller_e164: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    caller_e164: Mapped[str | None] = mapped_column(String, nullable=True)
     callee_e164: Mapped[str] = mapped_column(String, nullable=False)
-    did_e164: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    did_e164: Mapped[str | None] = mapped_column(String, nullable=True)
 
     app_room_name: Mapped[str] = mapped_column(String, nullable=False, unique=True)
     pstn_room_name: Mapped[str] = mapped_column(String, nullable=False, unique=True)
-    sip_participant_identity: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-    provider_call_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    sip_participant_identity: Mapped[str | None] = mapped_column(String, nullable=True)
+    provider_call_id: Mapped[str | None] = mapped_column(String, nullable=True)
 
-    translation_enabled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    consent_notice_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    answered_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    end_reason: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    translation_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    consent_notice_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    end_reason: Mapped[str | None] = mapped_column(String, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -78,13 +85,13 @@ class CallSession(Base):
     )
 
     # Relationships
-    device: Mapped["AppDevice"] = relationship("AppDevice", back_populates="call_sessions")  # type: ignore[name-defined]
-    events: Mapped[List["CallEvent"]] = relationship(
+    device: Mapped["AppDevice"] = relationship("AppDevice", back_populates="call_sessions")
+    events: Mapped[list["CallEvent"]] = relationship(
         "CallEvent",
         back_populates="call_session",
         cascade="all, delete-orphan",
     )
-    webhook_events: Mapped[List["WebhookEvent"]] = relationship(  # type: ignore[name-defined]
+    webhook_events: Mapped[list["WebhookEvent"]] = relationship(
         "WebhookEvent",
         back_populates="call_session",
     )
@@ -130,6 +137,7 @@ class CallEvent(Base):
     Audit-safe technical call events.
     Strictly forbids storing conversational audio or transcript text in metadata.
     """
+
     __tablename__ = "call_events"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -145,7 +153,7 @@ class CallEvent(Base):
         index=True,
     )
     event_type: Mapped[str] = mapped_column(String, nullable=False, index=True)
-    event_metadata: Mapped[Dict[str, Any]] = mapped_column(
+    event_metadata: Mapped[dict[str, Any]] = mapped_column(
         "metadata",
         JSONB,
         nullable=False,

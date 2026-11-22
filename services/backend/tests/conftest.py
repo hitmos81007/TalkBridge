@@ -1,10 +1,12 @@
 """Test fixtures for TalkBridge backend test suite."""
 
-from typing import Generator
+from collections.abc import Generator
+
 import pytest
 from starlette.testclient import TestClient
-from app.main import app
+
 from app.core.config import Settings, get_settings
+from app.main import app
 
 
 @pytest.fixture
