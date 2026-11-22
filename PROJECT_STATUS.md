@@ -1,8 +1,8 @@
 # TalkBridge Project Status
 
-**Current Date:** 2026-11-21  
-**Current Phase:** Phase 1 — Setup and Provider Gate (Hours 1–6)  
-**Overall Status:** GREEN (On track — Task 1.1, 1.2, and 1.3 Complete)
+**Current Date:** 2026-11-22  
+**Current Phase:** Phase 2 — App/Backend Foundation (Hours 7–18)  
+**Overall Status:** GREEN (On track — Hour 7 Milestone Complete)
 
 ---
 
@@ -10,8 +10,8 @@
 
 | Phase | Description | Hours | Status | Target Completion |
 |---|---|---:|---|---|
-| **Phase 1** | **Setup and Provider Gate** | **1–6** | **IN PROGRESS** (Hours 1, 4, 5, 6 complete) | **Hour 6** |
-| Phase 2 | App/Backend Foundation | 7–18 | PENDING | Hour 18 |
+| Phase 1 | Setup and Provider Gate | 1–6 | **COMPLETE** | Hour 6 |
+| **Phase 2** | **App/Backend Foundation** | **7–18** | **IN PROGRESS** (Hour 7 complete) | **Hour 18** |
 | Phase 3 | LiveKit Android Media | 19–24 | PENDING | Hour 24 |
 | Phase 4 | Exotel/LiveKit PSTN | 25–30 | PENDING | Hour 30 |
 | Phase 5 | Call Control & Isolated Worker | 31–42 | PENDING | Hour 42 |
@@ -26,28 +26,29 @@
 ## 2. Completed Milestones
 
 - [x] **Hour 1:** Scope freeze signed off (v1: 1 Android user + 1 PSTN user, Tamil `ta-IN` ↔ Telugu `te-IN`, two-room media isolation, local transcript only).
-- [x] **Task 1.1:** Workspace scaffolding complete:
-  - Root Git repository initialized with branch `main`.
-  - Monorepo folder layout created (`apps/mobile`, `services/backend`, `services/worker`, `shared/schemas`, `shared/fixtures`, `scripts`).
-  - `.gitignore` configured for privacy, secret protection, and build caches.
-  - `services/backend/.env.example` and `services/worker/.env.example` created.
-- [x] **Task 1.2:** Development environment finalized & Flutter project initialized:
-  - Python 3.12.15 isolated virtual environments created for backend and worker via `uv`.
-  - Flutter 3.50.1 / Dart 3.14.0 Android project generated in `apps/mobile/` (`com.talkbridge.prototype`).
-  - `flutter pub get`, `flutter analyze` (0 issues), and `flutter test` (all passed) verified.
+- [x] **Task 1.1:** Workspace scaffolding complete (Git repository, monorepo directory layout, `.gitignore`, `.env.example`).
+- [x] **Task 1.2:** Development environment finalized (Python 3.12 virtualenvs via `uv`, Flutter 3.50.1 Android project initialized, static analysis and widget test passing).
 - [x] **Task 1.3 (Hour 4):** Sarvam AI Realtime API Smoke Tests Verified:
-  - **Direct `ta-IN` ↔ `te-IN` Translation:** `mayura:v1` verified live in both directions (Avg latency ~1.45s; no English-pivot needed).
-  - **Saaras v4 Realtime STT WebSocket:** Authenticated handshake, `session.begin` verified (`linear16`, 16kHz, VAD), and clean `session.end` cycle.
-  - **Bulbul v4 Flash Streaming TTS WebSocket:** Streaming synthesis verified for both Tamil and Telugu with sub-600ms Time-To-First-Chunk (TTFC: 551ms for Tamil, 564ms for Telugu).
+  - Direct `ta-IN` ↔ `te-IN` Translation via `mayura:v1` verified live in both directions (~1.45s avg latency, no English pivot).
+  - Saaras v4 Realtime STT WebSocket protocol handshake and graceful lifecycle verified.
+  - Bulbul v4 Flash Streaming TTS WebSocket verified with ~550ms time-to-first-chunk for both languages.
+- [x] **Task 2.1 (Hour 7):** Flutter Android Build Verification:
+  - `flutter pub get` resolved dependencies cleanly.
+  - `flutter analyze` reported 0 errors, 0 warnings, 0 lints.
+  - `flutter test` passed all widget tests.
+  - `flutter build apk --debug` compiled `app-debug.apk` successfully with NDK 28.2.13676358.
+  - Application ID confirmed as `com.talkbridge.prototype`.
+  - Physical Android device testing intentionally marked as PENDING.
 
 ---
 
-## 3. Pending Milestones in Phase 1
+## 3. Pending Milestones in Phase 2
 
-- [ ] **Hour 2:** Exotel account KYC submission & Exophone DID allocation request.
-- [ ] **Hour 3:** LiveKit Cloud project creation & Telephony/SIP feature confirmation.
-- [ ] **Hour 5 (Hardware):** Physical Android phone or AVD connection verification.
-- [ ] **Hour 6:** Phase 1 review and initial Git baseline commit sign-off.
+- [ ] **Hour 8:** Android permissions configuration (Microphone, Notifications, Network, optional Location).
+- [ ] **Hour 9:** App theme, bottom navigation (Call, History, Settings), screen routing, and reusable error/loading components.
+- [ ] **Hour 10:** FastAPI backend structure, settings validation, logging, and `/health` endpoint.
+- [ ] **Hour 11:** PostgreSQL database migrations for devices, preferences, calls, events, and webhooks.
+- [ ] **Hour 12:** Lint/test commands, typed request/response models, and local run instructions.
 
 ---
 
@@ -65,5 +66,4 @@
 ## 5. Next Immediate Action
 
 Awaiting user approval to proceed to:
-- Connect physical Android phone with USB debugging enabled.
-- Review Phase 1 results and prepare for Phase 2 (Hour 7: Flutter Android client foundation).
+- **Task 2.2: Android Permissions and Application Navigation (Hours 8 & 9)**

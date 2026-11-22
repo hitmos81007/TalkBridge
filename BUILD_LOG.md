@@ -53,37 +53,46 @@ This document tracks all implementation steps, test executions, commands, and op
 ### Changes Made:
 1. Created `shared/fixtures/pickup_phrases.json` containing 5 Tamil and 5 Telugu pickup phrases with native script and English references.
 2. Installed minimal test dependencies into `services/worker/.venv`: `requests`, `websockets`, `python-dotenv`.
-3. Created standalone test runner `scripts/test_sarvam_smoke.py` implementing:
-   - Translation tests for direct `mayura:v1` (and `sarvam-translate:v1` / English-pivot fallback if needed).
-   - Saaras v4 realtime STT WebSocket test (`wss://api.sarvam.ai/speech-to-text-realtime/ws?language_code=ta-IN&model=saaras:v4`).
-   - Bulbul v4 Flash streaming TTS WebSocket test (`wss://api.sarvam.ai/text-to-speech/ws?model=bulbul:v4-flash`).
-4. Executed live tests against `api.sarvam.ai` using user's configured `SARVAM_API_KEY` (without exposing or printing credentials).
-5. Saved output metrics in `shared/fixtures/sarvam_smoke_results.json` and generated temporary test audio in Git-ignored `audio_buffers/` (`test_smoke_tamil.mp3`: 53KB, `test_smoke_telugu.mp3`: 61KB).
+3. Created standalone test runner `scripts/test_sarvam_smoke.py` implementing live tests against Sarvam AI endpoints.
+4. Key findings:
+   - Direct `ta-IN` $\leftrightarrow$ `te-IN` via `mayura:v1` (`modern-colloquial`): **SUPPORTED & PASS** (~1.45s avg latency, no English-pivot needed).
+   - Saaras v4 Realtime STT WebSocket: Handshake verified; audio transcription marked PENDING.
+   - Bulbul v4 Flash Streaming TTS WebSocket: Streaming synthesis verified for Tamil (551ms TTFC) and Telugu (564ms TTFC).
 
-### Key Technical Findings:
-1. **Direct Translation Support:**
-   - Direct `ta-IN` -> `te-IN` via `mayura:v1` (`modern-colloquial`): **SUPPORTED & PASS** (Avg latency: ~1.47s).
-   - Direct `te-IN` -> `ta-IN` via `mayura:v1` (`modern-colloquial`): **SUPPORTED & PASS** (Avg latency: ~1.42s).
-   - **No English-pivot required!** A single API call per turn is sufficient, cutting translation latency by 50% compared to a two-step hop.
-2. **Saaras v4 Realtime STT WebSocket:**
-   - Endpoint: `wss://api.sarvam.ai/speech-to-text-realtime/ws?language_code=ta-IN&model=saaras:v4`
-   - Handshake established in 1092.2ms.
-   - Received `session.begin` with confirmed server parameters: `encoding: linear16`, `sample_rate: 16000`, `stream_type: balanced`, `turn_detection: vad`.
-   - Graceful termination with `session.end` event.
-   - Status: PASS for connection/handshake; actual audio transcription marked **PENDING** until a physical voice audio input is fed.
-3. **Bulbul v4 Flash Streaming TTS WebSocket:**
-   - Endpoint: `wss://api.sarvam.ai/text-to-speech/ws?model=bulbul:v4-flash`
-   - Tamil synthesis: 53,498 bytes in 6 chunks; **Time-to-first-chunk (TTFC): 551.2ms**.
-   - Telugu synthesis: 61,440 bytes in 7 chunks; **Time-to-first-chunk (TTFC): 564.0ms**.
-   - Both audio streams verified non-empty, decoded, and stored in `audio_buffers/`.
+---
+
+## Task 2.1: Flutter Android Build Verification (Hour 7)
+
+- **Date:** 2026-11-22
+- **Status:** PASS (Dependencies resolved, static analysis clean, widget tests pass, Android debug APK compiled successfully; Physical Android testing remains deferred/pending)
+- **Phase:** Phase 2 - App/Backend Foundation (Hours 7-18)
+
+### Changes Made:
+1. Ran `flutter pub get` inside `apps/mobile/` — dependencies resolved cleanly.
+2. Ran `flutter analyze` inside `apps/mobile/` — zero errors, warnings, or lints (`No issues found!`).
+3. Ran `flutter test` inside `apps/mobile/` — starter widget tests passed (`All tests passed!`).
+4. Diagnosed and resolved NDK dependency:
+   - Android Gradle Plugin / Flutter Gradle Plugin requested NDK `28.2.13676358`.
+   - Installed `ndk/28.2.13676358` via the Android CLI tool.
+5. Executed `flutter build apk --debug` inside `apps/mobile/`.
+   - Successfully compiled the Android debug APK at:  
+     `apps/mobile/build/app/outputs/flutter-apk/app-debug.apk` (Size: ~158 MB).
+6. Confirmed application ID remains `com.talkbridge.prototype`.
+
+### Testing Policy Adherence:
+- **Physical Android testing is deferred:** No physical handset or emulator was launched.
+- **No substitution:** Desktop Windows or Chrome web targets were not used as a substitute for Android testing.
+- **Compilation vs Execution distinction:** Clearly recorded that compilation passed, while installation/execution on hardware is PENDING.
 
 ### Commands Executed:
-- `uv pip install --python services\worker\.venv\Scripts\python.exe requests websockets python-dotenv`
-- `& services\worker\.venv\Scripts\python.exe scripts\test_sarvam_smoke.py`
-- `git status` -> Confirmed clean state (audio and secrets remain ignored).
-
-### Issues Encountered & Resolved:
-- `websockets` library v14+ parameter update: changed `extra_headers` to `additional_headers`.
+- `flutter pub get` -> Got dependencies!
+- `flutter analyze` -> No issues found! (ran in 130.2s)
+- `flutter test` -> All tests passed! (1 passing test)
+- `& "C:\Users\mohit\AppData\Local\Android\Sdk\cmdline-tools\latest\bin\android.exe" sdk install ndk/28.2.13676358` -> Installed NDK 28.2.13676358
+- `flutter build apk --debug` -> Built `build\app\outputs\flutter-apk\app-debug.apk` (exit code 0)
+- `git status` -> Confirmed working tree clean (build outputs properly ignored).
 
 ### Next Planned Task:
-- **Task 1.4: Monorepo Checkpoint & Phase 1 Review** (Hours 5 & 6 completion, Git baseline commit).
+- **Task 2.2: Android Permissions and Application Navigation (Hours 8 & 9)**
+  - Configure Android permissions (Microphone, Notifications, Network, optional Location).
+  - Implement app theme, bottom navigation (Call, History, Settings), screen routing, and state placeholders.
