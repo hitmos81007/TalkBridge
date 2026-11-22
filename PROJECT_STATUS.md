@@ -55,13 +55,19 @@
   - Structured error responses and restricted CORS (no wildcard `*`).
   - 11 automated pytest tests passing cleanly.
   - Local server startup and probe verified on `http://127.0.0.1:8000/health`.
+- [x] **Task 2.4 (Hour 11):** PostgreSQL Database Foundation and Live Migrations:
+  - Implemented all 6 SQLAlchemy models matching Document 05 (`app_devices`, `device_push_tokens`, `user_preferences`, `call_sessions`, `call_events`, `webhook_events`).
+  - Created Alembic environment and revision `001_initial_schema`.
+  - Connected to live development Supabase PostgreSQL 17.12 database.
+  - Executed live migration (`uv run alembic upgrade head`) creating all 6 tables, primary keys, foreign keys with cascades, language constraints, room uniqueness, and partial indexes.
+  - Enabled Row Level Security (RLS) on all 6 tables to prevent unauthorized public PostgREST API access.
+  - Verified 27/27 automated tests passing, including live transactional integration tests verifying PostgreSQL check constraints and alembic versioning.
 
 ---
 
 ## 3. Pending Milestones in Phase 2
 
-- [x] **Hour 10:** FastAPI backend structure, settings validation, logging, and `/health` endpoint.
-- [ ] **Hour 11:** PostgreSQL database migrations for devices, preferences, calls, events, and webhooks.
+- [ ] **Hour 12:** Lint/test commands, typed request/response models, and local run instructions.
 - [ ] **Hour 12:** Lint/test commands, typed request/response models, and local run instructions.
 - [ ] **Hours 13–18:** Onboarding flow, call dialer validation, active call screen mock, device credentials, and Firebase setup.
 

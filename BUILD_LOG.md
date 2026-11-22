@@ -175,3 +175,50 @@ This document tracks all implementation steps, test executions, commands, and op
 ### Next Planned Task:
 - **Task 2.4: PostgreSQL Database Foundations & First Migrations (Hour 11)**
   - Set up PostgreSQL schema migrations for `app_devices`, `device_push_tokens`, `user_preferences`, `call_sessions`, `call_events`, and `webhook_events`.
+
+---
+
+## Task 2.4: PostgreSQL Database Foundation and Live Migrations (Hour 11)
+
+- **Date:** 2026-11-22
+- **Status:** PASS (PostgreSQL connection established on Supabase PostgreSQL 17.12, initial Alembic migration applied live, RLS enabled on all 6 tables, 27 tests passing including real PostgreSQL integration tests, and FastAPI verified)
+- **Phase:** Phase 2 - App/Backend Foundation (Hours 7-18)
+
+### Changes Made:
+1. **Database Dependencies Added (`pyproject.toml`, `uv.lock`):**
+   - Added `sqlalchemy>=2.0.35`, `alembic>=1.13.3`, `psycopg[binary]>=3.2.0`.
+   - Synchronized via `uv sync` (installed `alembic 1.20.1`, `sqlalchemy 2.1.9`, `psycopg 3.3.9`).
+2. **Database Engine & Session Management (`app/db/`):**
+   - Created `app/db/base.py` defining SQLAlchemy `DeclarativeBase`.
+   - Created `app/db/session.py` with URL normalization (`postgresql+psycopg://`), connection validation, engine singleton, and `get_db()` dependency generator.
+3. **Six Core Database Models (`app/models/`):**
+   - `AppDevice` (`app_devices`): UUID PK, installation ID, phone, assigned DID, display name, status check constraint (`active`, `disabled`), timestamps.
+   - `DevicePushToken` (`device_push_tokens`): UUID PK, device FK (cascade delete), provider constraint (`fcm`), token hash, active status.
+   - `UserPreference` (`user_preferences`): Device PK/FK (cascade delete), language pair constraints (`ta-IN`, `te-IN`), constraint `my_language != other_language`.
+   - `CallSession` (`call_sessions`): Canonical call ID, device FK, direction constraint (`outgoing`, `incoming`), status constraint, mode constraint (`passthrough`, `translated`), unique `app_room_name` and `pstn_room_name`, partial unique index on `provider_call_id`.
+   - `CallEvent` (`call_events`): UUID PK, call FK (cascade delete), event type, technical JSONB metadata (strict privacy: no raw audio/transcripts).
+   - `WebhookEvent` (`webhook_events`): UUID PK, provider constraint (`exotel`, `livekit`), call FK (set null), payload hash, status constraint, unique partial index on `(provider, external_event_id)` for idempotency.
+4. **Alembic Migration Infrastructure (`alembic/`):**
+   - Initialized Alembic with `alembic.ini` and `alembic/env.py`.
+   - Connected `env.py` to `app.core.config.get_settings()` and `Base.metadata`.
+   - Created initial revision `001_initial_schema.py` covering all 6 tables, foreign keys, cascades, check constraints, partial indexes, and RLS enablement.
+   - Verified offline static SQL generation for both upgrade (`alembic upgrade --sql base:001_initial_schema`) and downgrade (`alembic downgrade --sql 001_initial_schema:base`).
+5. **Live PostgreSQL Connection & Migration Execution:**
+   - Sanitized user `.env` database URL (resolved bracketed literal password and percent-encoded special characters).
+   - Connected to remote Supabase database: `aws-1-ap-southeast-2.pooler.supabase.com:5432` (`PostgreSQL 17.12 on aarch64-unknown-linux-gnu`).
+   - Verified pre-migration state: zero existing tables in `public` schema.
+   - Executed live migration: `uv run alembic upgrade head` -> applied `001_initial_schema`.
+   - Verified live schema: tables `alembic_version`, `app_devices`, `call_events`, `call_sessions`, `device_push_tokens`, `user_preferences`, `webhook_events` created with full constraints and indexes.
+   - Enabled Row Level Security (RLS) across all 6 tables to prevent unauthorized public PostgREST API access.
+6. **Automated Testing (`tests/`):**
+   - Added `tests/test_models.py` (7 tests verifying metadata registration, privacy absence of audio/transcripts, column types, FK cascades, language constraints, unique room names, and JSONB types).
+   - Added `tests/test_migrations.py` (3 tests verifying Alembic heads, script consistency, and URL validation).
+   - Added `tests/test_db_integration.py` (5 live integration tests verifying `SELECT 1`, database identity, schema tables existence, alembic head revision, status check constraint enforcement, and language pair constraint enforcement via rollback transactions).
+   - Total test suite: 27 tests passing (`uv run pytest -v`).
+7. **FastAPI Verification:**
+   - In-process Uvicorn verified on `127.0.0.1:8000`.
+   - `GET /health` -> 200 OK (`{"status":"ok","service":"talkbridge-backend","version":"0.1.0"}`).
+   - `GET /health/ready` -> 200 OK (`dependencies.database: configured`).
+
+### Next Planned Task:
+- **Task 2.5: Typed Request/Response Models, Lint Automation, and Local Run Instructions (Hour 12)**
