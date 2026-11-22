@@ -46,12 +46,21 @@
   - Replaced starter test with 5 comprehensive widget tests (10 tests total passing).
   - Debug APK compiled cleanly in 54.7s.
   - Committed and pushed to `origin/main`.
+- [x] **Task 2.3 (Hour 10):** FastAPI Backend Foundation:
+  - Created modular backend structure in `services/backend/app/`.
+  - Configured reproducible dependencies using `uv` (`pyproject.toml`, `uv.lock`).
+  - Implemented `Settings` via Pydantic Settings with safe local defaults and optional external credentials.
+  - Implemented `GET /health` returning required JSON schema (`{"status": "ok", "service": "talkbridge-backend", "version": "0.1.0"}`) at root and `/api/v1/health`.
+  - Implemented `GET /health/ready` distinguishing process readiness from external dependencies.
+  - Structured error responses and restricted CORS (no wildcard `*`).
+  - 11 automated pytest tests passing cleanly.
+  - Local server startup and probe verified on `http://127.0.0.1:8000/health`.
 
 ---
 
 ## 3. Pending Milestones in Phase 2
 
-- [ ] **Hour 10:** FastAPI backend structure, settings validation, logging, and `/health` endpoint.
+- [x] **Hour 10:** FastAPI backend structure, settings validation, logging, and `/health` endpoint.
 - [ ] **Hour 11:** PostgreSQL database migrations for devices, preferences, calls, events, and webhooks.
 - [ ] **Hour 12:** Lint/test commands, typed request/response models, and local run instructions.
 - [ ] **Hours 13–18:** Onboarding flow, call dialer validation, active call screen mock, device credentials, and Firebase setup.
