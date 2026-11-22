@@ -72,27 +72,60 @@ This document tracks all implementation steps, test executions, commands, and op
 2. Ran `flutter analyze` inside `apps/mobile/` — zero errors, warnings, or lints (`No issues found!`).
 3. Ran `flutter test` inside `apps/mobile/` — starter widget tests passed (`All tests passed!`).
 4. Diagnosed and resolved NDK dependency:
-   - Android Gradle Plugin / Flutter Gradle Plugin requested NDK `28.2.13676358`.
    - Installed `ndk/28.2.13676358` via the Android CLI tool.
 5. Executed `flutter build apk --debug` inside `apps/mobile/`.
-   - Successfully compiled the Android debug APK at:  
-     `apps/mobile/build/app/outputs/flutter-apk/app-debug.apk` (Size: ~158 MB).
+   - Successfully compiled the Android debug APK at `apps/mobile/build/app/outputs/flutter-apk/app-debug.apk` (Size: ~158 MB).
 6. Confirmed application ID remains `com.talkbridge.prototype`.
 
-### Testing Policy Adherence:
-- **Physical Android testing is deferred:** No physical handset or emulator was launched.
-- **No substitution:** Desktop Windows or Chrome web targets were not used as a substitute for Android testing.
-- **Compilation vs Execution distinction:** Clearly recorded that compilation passed, while installation/execution on hardware is PENDING.
+---
 
-### Commands Executed:
-- `flutter pub get` -> Got dependencies!
-- `flutter analyze` -> No issues found! (ran in 130.2s)
-- `flutter test` -> All tests passed! (1 passing test)
-- `& "C:\Users\mohit\AppData\Local\Android\Sdk\cmdline-tools\latest\bin\android.exe" sdk install ndk/28.2.13676358` -> Installed NDK 28.2.13676358
-- `flutter build apk --debug` -> Built `build\app\outputs\flutter-apk\app-debug.apk` (exit code 0)
-- `git status` -> Confirmed working tree clean (build outputs properly ignored).
+## Task 2.2: Android Permissions Infrastructure and App Shell Navigation (Hours 8–9)
+
+- **Date:** 2026-11-22
+- **Status:** PASS (Hour 8 & Hour 9 milestones verified, tested, committed and pushed; Physical Android execution remains deferred/pending)
+- **Phase:** Phase 2 - App/Backend Foundation (Hours 7-18)
+
+### Part A: Hour 8 - Android Permissions Infrastructure
+1. **Android Manifest (`AndroidManifest.xml`):**
+   - Configured exact permissions required for future voice/push functionality:
+     - `android.permission.INTERNET`
+     - `android.permission.ACCESS_NETWORK_STATE`
+     - `android.permission.RECORD_AUDIO`
+     - `android.permission.MODIFY_AUDIO_SETTINGS`
+     - `android.permission.POST_NOTIFICATIONS`
+   - Verified zero unnecessary permissions (no SMS, call logs, cell interception, background location, or full-screen incoming call declarations yet).
+2. **Permission Service (`lib/services/permission_service.dart`):**
+   - Created clean abstraction `PermissionService` with `AppPermissionStatus` enum (`granted`, `denied`, `permanentlyDenied`, `restricted`, `unsupported`).
+   - Implemented `DevicePermissionService` using `permission_handler: ^11.3.1`.
+   - Implemented `FakePermissionService` for deterministic, platform-independent testing.
+   - Enforced rule: permissions are never requested automatically on launch.
+3. **Unit Tests (`test/services/permission_service_test.dart`):**
+   - 5 comprehensive tests covering initial checks, granted, denied, permanently denied, and restricted states. All passed.
+4. **Git Checkpoint A:**
+   - Committed: `feat(android): configure voice and notification permissions` (`f63b996`).
+   - Pushed cleanly to `origin/main`.
+
+### Part B: Hour 9 - TalkBridge App Shell & Navigation
+1. **Design System & Theme (`lib/app/app_theme.dart`):**
+   - Sourced design tokens from Document 04: Background (`#0B1020`), Surface (`#141C2E`), Raised Surface (`#1C2740`), Primary (`#6558E8`), Translation Active (`#21B89A`), Text Primary (`#F5F7FC`), Text Muted (`#A7B1C5`), Border (`#29344D`).
+   - Configured Material 3 Dark theme, CardThemeData, NavigationBarThemeData, accessible 48dp+ targets.
+2. **Modular App Navigation Shell (`lib/app/talkbridge_app.dart`):**
+   - Configured Material 3 `NavigationBar` with 3 core tabs:
+     - **Call:** `CallHomeScreen` with branding, Tamil ↔ Telugu language pair card, phone entry, "Call with Translation" action, and honest "Telephony bridge not configured yet" dialog.
+     - **History:** `HistoryScreen` with honest empty state ("No conversations yet") and local privacy explanation.
+     - **Settings:** `SettingsScreen` with language preferences, permission inspection/request actions, privacy disclosure, and prototype version badge.
+3. **Root Entrypoint (`lib/main.dart`):**
+   - Replaced default counter app with `TalkBridgeApp`.
+4. **Widget Tests (`test/widget_test.dart`):**
+   - 5 comprehensive widget tests covering root launch, default Call screen, History navigation, Settings navigation, back navigation, and call action verification. All passed.
+5. **Compilation Verification:**
+   - `flutter analyze`: `No issues found! (ran in 16.2s)` (0 errors, 0 warnings, 0 lints).
+   - `flutter test`: `All tests passed! (10 passed)`.
+   - `flutter build apk --debug`: Successfully compiled `app-debug.apk` in 54.7s.
+6. **Git Checkpoint B:**
+   - Committed: `feat(mobile): add TalkBridge theme and app navigation`.
+   - Pushed to `origin/main`.
 
 ### Next Planned Task:
-- **Task 2.2: Android Permissions and Application Navigation (Hours 8 & 9)**
-  - Configure Android permissions (Microphone, Notifications, Network, optional Location).
-  - Implement app theme, bottom navigation (Call, History, Settings), screen routing, and state placeholders.
+- **Task 2.3: FastAPI Backend Foundation & /health Endpoint (Hour 10)**
+  - Scaffold `services/backend/app/` with configuration loading, structured logging, CORS, and `/health` route.

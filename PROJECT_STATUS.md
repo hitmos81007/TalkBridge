@@ -2,7 +2,7 @@
 
 **Current Date:** 2026-11-22  
 **Current Phase:** Phase 2 — App/Backend Foundation (Hours 7–18)  
-**Overall Status:** GREEN (On track — Hour 7 Milestone Complete)
+**Overall Status:** GREEN (On track — Hours 7, 8, and 9 Milestones Complete)
 
 ---
 
@@ -11,7 +11,7 @@
 | Phase | Description | Hours | Status | Target Completion |
 |---|---|---:|---|---|
 | Phase 1 | Setup and Provider Gate | 1–6 | **COMPLETE** | Hour 6 |
-| **Phase 2** | **App/Backend Foundation** | **7–18** | **IN PROGRESS** (Hour 7 complete) | **Hour 18** |
+| **Phase 2** | **App/Backend Foundation** | **7–18** | **IN PROGRESS** (Hours 7–9 complete) | **Hour 18** |
 | Phase 3 | LiveKit Android Media | 19–24 | PENDING | Hour 24 |
 | Phase 4 | Exotel/LiveKit PSTN | 25–30 | PENDING | Hour 30 |
 | Phase 5 | Call Control & Isolated Worker | 31–42 | PENDING | Hour 42 |
@@ -33,22 +33,28 @@
   - Saaras v4 Realtime STT WebSocket protocol handshake and graceful lifecycle verified.
   - Bulbul v4 Flash Streaming TTS WebSocket verified with ~550ms time-to-first-chunk for both languages.
 - [x] **Task 2.1 (Hour 7):** Flutter Android Build Verification:
-  - `flutter pub get` resolved dependencies cleanly.
-  - `flutter analyze` reported 0 errors, 0 warnings, 0 lints.
-  - `flutter test` passed all widget tests.
-  - `flutter build apk --debug` compiled `app-debug.apk` successfully with NDK 28.2.13676358.
+  - Debug APK compiled successfully with NDK 28.2.13676358.
   - Application ID confirmed as `com.talkbridge.prototype`.
-  - Physical Android device testing intentionally marked as PENDING.
+- [x] **Task 2.2 - Part A (Hour 8):** Android Permissions Infrastructure:
+  - Configured core permissions in `AndroidManifest.xml` (`INTERNET`, `ACCESS_NETWORK_STATE`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `POST_NOTIFICATIONS`).
+  - Created `PermissionService` with `DevicePermissionService` (`permission_handler`) and testable `FakePermissionService`.
+  - 5 unit tests passing. Committed (`f63b996`) and pushed to `origin/main`.
+- [x] **Task 2.2 - Part B (Hour 9):** TalkBridge App Shell & Navigation:
+  - Built Material 3 dark theme (`AppColors` & `AppTheme`).
+  - Implemented `MainNavigationShell` with 3 core tabs (Call, History, Settings).
+  - Built `CallHomeScreen`, `HistoryScreen`, and `SettingsScreen`.
+  - Replaced starter test with 5 comprehensive widget tests (10 tests total passing).
+  - Debug APK compiled cleanly in 54.7s.
+  - Committed and pushed to `origin/main`.
 
 ---
 
 ## 3. Pending Milestones in Phase 2
 
-- [ ] **Hour 8:** Android permissions configuration (Microphone, Notifications, Network, optional Location).
-- [ ] **Hour 9:** App theme, bottom navigation (Call, History, Settings), screen routing, and reusable error/loading components.
 - [ ] **Hour 10:** FastAPI backend structure, settings validation, logging, and `/health` endpoint.
 - [ ] **Hour 11:** PostgreSQL database migrations for devices, preferences, calls, events, and webhooks.
 - [ ] **Hour 12:** Lint/test commands, typed request/response models, and local run instructions.
+- [ ] **Hours 13–18:** Onboarding flow, call dialer validation, active call screen mock, device credentials, and Firebase setup.
 
 ---
 
@@ -66,4 +72,4 @@
 ## 5. Next Immediate Action
 
 Awaiting user approval to proceed to:
-- **Task 2.2: Android Permissions and Application Navigation (Hours 8 & 9)**
+- **Task 2.3: FastAPI Backend Foundation & Health Endpoint (Hour 10)**

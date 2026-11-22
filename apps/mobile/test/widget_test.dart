@@ -1,30 +1,113 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
-
-import 'package:talkbridge/main.dart';
+import 'package:talkbridge/app/talkbridge_app.dart';
+import 'package:talkbridge/services/permission_service.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  group('TalkBridge App Shell Navigation & Screen Widget Tests (Hour 9)', () {
+    late FakePermissionService fakePermissionService;
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    setUp(() {
+      fakePermissionService = FakePermissionService(
+        microphoneStatus: AppPermissionStatus.denied,
+        notificationStatus: AppPermissionStatus.granted,
+      );
+    });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    testWidgets('TalkBridge launches root app and renders Call Home Screen by default',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        TalkBridgeApp(permissionService: fakePermissionService),
+      );
+      await tester.pumpAndSettle();
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+      // Verify branding and core labels
+      expect(find.text('TalkBridge'), findsOneWidget);
+      expect(find.textContaining('Speak your language'), findsOneWidget);
+      expect(find.textContaining('தமிழ் (Tamil)'), findsOneWidget);
+      expect(find.textContaining('తెలుగు (Telugu)'), findsOneWidget);
+      expect(find.text('Call with Translation'), findsOneWidget);
+
+      // Verify bottom navigation bar has all 3 destinations
+      expect(find.text('Call'), findsOneWidget);
+      expect(find.text('History'), findsOneWidget);
+      expect(find.text('Settings'), findsOneWidget);
+    });
+
+    testWidgets('Navigation to History screen works and displays honest empty state',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        TalkBridgeApp(permissionService: fakePermissionService),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap on History tab
+      await tester.tap(find.text('History'));
+      await tester.pumpAndSettle();
+
+      // Verify History screen title and empty state headline
+      expect(find.text('Call History'), findsOneWidget);
+      expect(find.text('No conversations yet'), findsOneWidget);
+      expect(find.textContaining('Completed TalkBridge calls'), findsOneWidget);
+    });
+
+    testWidgets('Navigation to Settings screen works and displays permissions and languages',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        TalkBridgeApp(permissionService: fakePermissionService),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap on Settings tab
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+
+      // Verify Settings screen elements
+      expect(find.widgetWithText(AppBar, 'Settings'), findsOneWidget);
+      expect(find.text('LANGUAGE PREFERENCES'), findsOneWidget);
+      expect(find.text('DEVICE PERMISSIONS'), findsOneWidget);
+      expect(find.text('Microphone'), findsOneWidget);
+      expect(find.text('Notifications'), findsOneWidget);
+      expect(find.text('App System Settings'), findsOneWidget);
+    });
+
+    testWidgets('Navigation back to Call Home screen works seamlessly',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        TalkBridgeApp(permissionService: fakePermissionService),
+      );
+      await tester.pumpAndSettle();
+
+      // Go to Settings then back to Call
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('DEVICE PERMISSIONS'), findsOneWidget);
+
+      await tester.tap(find.text('Call'));
+      await tester.pumpAndSettle();
+      expect(find.text('Call with Translation'), findsOneWidget);
+    });
+
+    testWidgets('Tapping Call action does NOT initiate fake call and shows honest explanation',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        TalkBridgeApp(permissionService: fakePermissionService),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap Call with Translation
+      await tester.tap(find.text('Call with Translation'));
+      await tester.pumpAndSettle();
+
+      // Verify dialog appears stating telephony is not configured yet
+      expect(find.text('Telephony Not Configured'), findsOneWidget);
+      expect(find.textContaining('does not simulate fake telephone calls'), findsOneWidget);
+
+      // Dismiss dialog
+      await tester.tap(find.text('Understood'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Telephony Not Configured'), findsNothing);
+    });
   });
 }
