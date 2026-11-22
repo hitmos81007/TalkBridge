@@ -1,0 +1,125 @@
+{
+  "translation_direct": {
+    "supported": true,
+    "ta_to_te": [
+      {
+        "id": "ta_01",
+        "input": "நீங்கள் எங்கே இருக்கிறீர்கள்?",
+        "output": "మీరు ఎక్కడ ఉన్నారు?",
+        "route": "direct (mayura:v1)",
+        "latency_ms": 1305.1
+      },
+      {
+        "id": "ta_02",
+        "input": "நான் பேருந்து நிலையம் அருகே காத்திருக்கிறேன்.",
+        "output": "నేను bus station దగ్గర wait చేస్తున్నాను.",
+        "route": "direct (mayura:v1)",
+        "latency_ms": 1376.2
+      },
+      {
+        "id": "ta_03",
+        "input": "தயவுசெய்து மெயின் கேட் பகுதிக்கு வாருங்கள்.",
+        "output": "Main gate area-కి రండి.",
+        "route": "direct (mayura:v1)",
+        "latency_ms": 1381.1
+      },
+      {
+        "id": "ta_04",
+        "input": "உங்கள் இருப்பிடத்தைப் பகிரவும்.",
+        "output": "మీ location share చేయండి.",
+        "route": "direct (mayura:v1)",
+        "latency_ms": 1448.4
+      },
+      {
+        "id": "ta_05",
+        "input": "நான் ஐந்து நிமிடங்களில் வந்துவிடுவேன்.",
+        "output": "ఐదు నిమిషాల్లో అక్కడికి వస్తాను.",
+        "route": "direct (mayura:v1)",
+        "latency_ms": 1865.2
+      }
+    ],
+    "te_to_ta": [
+      {
+        "id": "te_01",
+        "input": "మీరు ఎక్కడ ఉన్నారు?",
+        "output": "உங்க location என்ன?",
+        "route": "direct (mayura:v1)",
+        "latency_ms": 1399.4
+      },
+      {
+        "id": "te_02",
+        "input": "నేను బస్ స్టాండ్ దగ్గర వేచి ఉన్నాను.",
+        "output": "நான் bus stand-ல wait பண்றேன்.",
+        "route": "direct (mayura:v1)",
+        "latency_ms": 1494.2
+      },
+      {
+        "id": "te_03",
+        "input": "దయచేసి మెయిన్ గేట్ వద్దకు రండి.",
+        "output": "Main gate-க்கு வாங்க.",
+        "route": "direct (mayura:v1)",
+        "latency_ms": 1290.9
+      },
+      {
+        "id": "te_04",
+        "input": "మీ లొకేషన్‌ను షేర్ చేయండి.",
+        "output": "நீங்க உங்க location-அ share பண்ணுங்க.",
+        "route": "direct (mayura:v1)",
+        "latency_ms": 1463.2
+      },
+      {
+        "id": "te_05",
+        "input": "నేను ఐదు నిమిషాల్లో వస్తాను.",
+        "output": "நான் five minutes-ல அங்க வந்துர்றேன்.",
+        "route": "direct (mayura:v1)",
+        "latency_ms": 1447.1
+      }
+    ]
+  },
+  "translation_pivot": {},
+  "saaras_stt": {
+    "status": "PASS (Handshake & Session Begin verified; Audio transcription marked PENDING due to lack of prerecorded physical sample)",
+    "connect_latency_ms": 1092.2,
+    "initial_event": {
+      "event": "session.begin",
+      "request_id": "20261121_5c36bd98-904b-4bec-8705-6f04926ef6f0",
+      "config": {
+        "model": "saaras:v4",
+        "language_code": "ta-IN",
+        "encoding": "linear16",
+        "sample_rate": 16000,
+        "stream_type": "balanced",
+        "mode": "transcribe",
+        "prompt": null,
+        "keyterms": null,
+        "turn_detection": "vad",
+        "threshold": 0.3,
+        "prefix_padding_ms": 300,
+        "silence_duration_ms": 1000,
+        "min_speech_duration_ms": 250,
+        "return_timestamps": false
+      }
+    }
+  },
+  "bulbul_tts": {
+    "status": "PASS",
+    "tamil": {
+      "language": "ta-IN",
+      "text": "வணக்கம், நான் பஸ் ஸ்டாண்ட் அருகில் காத்திருக்கிறேன்.",
+      "ttfc_ms": 551.2,
+      "total_ms": 13115.0,
+      "chunks": 6,
+      "bytes": 53498,
+      "file": "C:\\Users\\mohit\\Downloads\\TalkBridge\\audio_buffers\\test_smoke_tamil.mp3"
+    },
+    "telugu": {
+      "language": "te-IN",
+      "text": "నమస్కారం, నేను బస్ స్టాండ్ దగ్గర వేచి ఉన్నాను.",
+      "ttfc_ms": 564.0,
+      "total_ms": 13239.2,
+      "chunks": 7,
+      "bytes": 61440,
+      "file": "C:\\Users\\mohit\\Downloads\\TalkBridge\\audio_buffers\\test_smoke_telugu.mp3"
+    }
+  }
+}

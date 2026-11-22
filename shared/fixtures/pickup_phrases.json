@@ -1,0 +1,71 @@
+{
+  "description": "TalkBridge pickup-related evaluation phrases for Tamil (ta-IN) and Telugu (te-IN)",
+  "language_pair": {
+    "source_a": "ta-IN",
+    "source_b": "te-IN"
+  },
+  "tamil_phrases": [
+    {
+      "id": "ta_01",
+      "intent": "where_are_you",
+      "text": "நீங்கள் எங்கே இருக்கிறீர்கள்?",
+      "english_reference": "Where are you?"
+    },
+    {
+      "id": "ta_02",
+      "intent": "waiting_near_bus_stand",
+      "text": "நான் பேருந்து நிலையம் அருகே காத்திருக்கிறேன்.",
+      "english_reference": "I am waiting near the bus stand."
+    },
+    {
+      "id": "ta_03",
+      "intent": "come_to_main_gate",
+      "text": "தயவுசெய்து மெயின் கேட் பகுதிக்கு வாருங்கள்.",
+      "english_reference": "Please come to the main gate."
+    },
+    {
+      "id": "ta_04",
+      "intent": "share_location",
+      "text": "உங்கள் இருப்பிடத்தைப் பகிரவும்.",
+      "english_reference": "Share your location."
+    },
+    {
+      "id": "ta_05",
+      "intent": "arrive_in_five_minutes",
+      "text": "நான் ஐந்து நிமிடங்களில் வந்துவிடுவேன்.",
+      "english_reference": "I will arrive in five minutes."
+    }
+  ],
+  "telugu_phrases": [
+    {
+      "id": "te_01",
+      "intent": "where_are_you",
+      "text": "మీరు ఎక్కడ ఉన్నారు?",
+      "english_reference": "Where are you?"
+    },
+    {
+      "id": "te_02",
+      "intent": "waiting_near_bus_stand",
+      "text": "నేను బస్ స్టాండ్ దగ్గర వేచి ఉన్నాను.",
+      "english_reference": "I am waiting near the bus stand."
+    },
+    {
+      "id": "te_03",
+      "intent": "come_to_main_gate",
+      "text": "దయచేసి మెయిన్ గేట్ వద్దకు రండి.",
+      "english_reference": "Please come to the main gate."
+    },
+    {
+      "id": "te_04",
+      "intent": "share_location",
+      "text": "మీ లొకేషన్‌ను షేర్ చేయండి.",
+      "english_reference": "Share your location."
+    },
+    {
+      "id": "te_05",
+      "intent": "arrive_in_five_minutes",
+      "text": "నేను ఐదు నిమిషాల్లో వస్తాను.",
+      "english_reference": "I will arrive in five minutes."
+    }
+  ]
+}

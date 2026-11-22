@@ -1,0 +1,106 @@
+# Byte-compiled / optimized / Python files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Python Virtual Environments
+.venv/
+venv/
+ENV/
+env/
+env.bak/
+venv.bak/
+
+# Python test & coverage caches
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.hypothesis/
+
+# Environment and Secret Files
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.cert
+secrets/
+private/
+
+# Firebase & Cloud Credentials
+*serviceAccountKey*.json
+*firebase-adminsdk*.json
+fcm-*.json
+google-services.json.secret
+
+# Temporary Audio Buffers & Recordings (Strict Privacy - No Media Retention)
+*.wav
+*.mp3
+*.pcm
+*.raw
+*.ogg
+*.aac
+*.flac
+*.m4a
+audio_buffers/
+recordings/
+temp_audio/
+
+# Flutter / Dart Build Artifacts
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+apps/mobile/build/
+apps/mobile/.dart_tool/
+apps/mobile/.flutter-plugins
+apps/mobile/.flutter-plugins-dependencies
+apps/mobile/.packages
+
+# Android Build & Local Configuration
+apps/mobile/android/.gradle/
+apps/mobile/android/local.properties
+apps/mobile/android/captures/
+apps/mobile/android/gradleBuild/
+apps/mobile/android/app/build/
+**/android/.gradle/
+**/android/local.properties
+**/android/captures/
+**/android/gradleBuild/
+**/android/app/build/
+*.keystore
+*.jks
+
+# IDE and Editor Temp Files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+*.iml
+.DS_Store
+Thumbs.db
