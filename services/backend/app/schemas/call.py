@@ -77,3 +77,18 @@ class CallSessionResponse(BaseModel):
     created_at: datetime = Field(description="Creation timestamp")
 
     model_config = {"from_attributes": True}
+
+
+class CallTokenRequest(BaseModel):
+    """Request payload to retrieve a short-lived LiveKit room token for a call."""
+
+    call_session_id: uuid.UUID = Field(description="Canonical CallSession UUID")
+
+
+class CallTokenResponse(BaseModel):
+    """Authenticated LiveKit connection parameters. Strictly scoped to the App room."""
+
+    server_url: str = Field(description="LiveKit WebSocket server URL (wss://...)")
+    room_name: str = Field(description="Isolated mobile application room name (ends with -app)")
+    token: str = Field(description="Short-lived least-privilege JWT token")
+    expires_in: int = Field(default=900, description="Token expiration window in seconds")
