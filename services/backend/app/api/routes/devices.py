@@ -1,19 +1,25 @@
 """
 Device registration and profile route handlers.
-Implements Document 05 specifications for client installation identity.
+Implements Document 05 specifications with strict device authentication and ownership checks.
 """
 
 import hashlib
-import hmac
 import logging
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.core.security import (
+    create_device_token,
+    extract_bearer_token,
+    get_current_device,
+    get_device_secret,
+    verify_device_token,
+)
 from app.db.session import get_db
 from app.models.device import AppDevice, DevicePushToken, UserPreference
 from app.schemas.device import DeviceRegisterRequest, DeviceResponse
@@ -22,40 +28,48 @@ logger = logging.getLogger("talkbridge.devices")
 router = APIRouter(prefix="/devices", tags=["Devices"])
 
 
-def _generate_device_token(device_id: uuid.UUID, installation_id: str, secret: str) -> str:
-    """Generates an HMAC-based short-lived device credential."""
-    data = f"{device_id}:{installation_id}"
-    digest = hmac.new(secret.encode(), data.encode(), hashlib.sha256).hexdigest()[:32]
-    return f"tb_dev_{device_id.hex[:12]}_{digest}"
-
-
 @router.post(
     "/register",
     response_model=DeviceResponse,
     status_code=status.HTTP_200_OK,
     summary="Register Application Device",
-    description="Registers or updates an anonymous client application installation ID.",
+    description="Registers a new installation ID or securely updates an existing verified device.",
 )
 def register_device(
     payload: DeviceRegisterRequest,
+    authorization: str | None = Header(None),
     db: Session | None = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> DeviceResponse:
     """
-    Idempotently registers an app installation.
-    Uses random installation IDs without hardware fingerprinting.
-    Returns canonical device ID and device credential.
+    Registers an anonymous installation.
+    - Initial registration of a new installation ID is permitted without credential proof.
+    - Subsequent registration / re-enrollment of an existing installation ID strictly requires
+      the device's existing valid credential proof (Bearer token) to prevent credential theft.
+    - In-memory fallback is restricted strictly to local development mode.
     """
-    secret = settings.LIVEKIT_API_SECRET or "talkbridge-dev-secret-key-change-in-production"
+    try:
+        secret = get_device_secret(settings)
+    except RuntimeError as err:
+        logger.error("Device auth configuration failure: %s", err)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Device authentication service is not properly configured",
+        ) from err
 
-    # Fallback for offline / database-not-configured development
+    # Offline / in-memory fallback: strictly development-only
     if db is None:
+        if not (settings.ENVIRONMENT == "development" and settings.ALLOW_OFFLINE_MOCK_REGISTRATION):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Persistent database storage required for device registration",
+            )
         logger.warning(
-            "Database not configured; generating in-memory device profile for installation_id=%s",
+            "Database not configured; generating development-only in-memory profile for installation_id=%s",
             payload.installation_id,
         )
         mock_id = uuid.uuid5(uuid.NAMESPACE_DNS, f"talkbridge:{payload.installation_id}")
-        token = _generate_device_token(mock_id, payload.installation_id, secret)
+        token = create_device_token(mock_id, payload.installation_id, secret)
         now = datetime.now(UTC)
         return DeviceResponse(
             id=mock_id,
@@ -73,11 +87,36 @@ def register_device(
     try:
         stmt = select(AppDevice).where(AppDevice.installation_id == payload.installation_id)
         existing = db.scalars(stmt).first()
-
         now = datetime.now(UTC)
 
         if existing:
-            # Idempotent update
+            # Re-registration of an existing device MUST provide existing credential proof
+            bearer = extract_bearer_token(authorization)
+            if not bearer:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Subsequent registration for an existing installation ID requires device credential proof",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+
+            token_payload = verify_device_token(bearer, secret)
+            if (
+                not token_payload
+                or token_payload.get("did") != str(existing.id)
+                or token_payload.get("iid") != existing.installation_id
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Invalid or mismatched device credential for existing installation",
+                )
+
+            if existing.status != "active":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Device access has been disabled",
+                )
+
+            # Authorized update
             existing.last_seen_at = now
             if payload.display_name is not None:
                 existing.display_name = payload.display_name
@@ -86,7 +125,7 @@ def register_device(
 
             # Update push token if provided
             if payload.fcm_token:
-                token_hash = hashlib.sha256(payload.fcm_token.encode()).hexdigest()
+                token_hash = hashlib.sha256(payload.fcm_token.encode("utf-8")).hexdigest()
                 push_stmt = select(DevicePushToken).where(
                     DevicePushToken.device_id == existing.id,
                     DevicePushToken.provider == "fcm",
@@ -110,7 +149,7 @@ def register_device(
             db.refresh(existing)
             target_device = existing
         else:
-            # Create new device
+            # Create new device on initial registration
             new_device = AppDevice(
                 installation_id=payload.installation_id,
                 phone_e164=payload.phone_e164,
@@ -120,7 +159,7 @@ def register_device(
                 last_seen_at=now,
             )
             db.add(new_device)
-            db.flush()  # assign new_device.id
+            db.flush()
 
             # Create default user preference for this device
             db.add(
@@ -133,7 +172,7 @@ def register_device(
 
             # Store push token if provided
             if payload.fcm_token:
-                token_hash = hashlib.sha256(payload.fcm_token.encode()).hexdigest()
+                token_hash = hashlib.sha256(payload.fcm_token.encode("utf-8")).hexdigest()
                 db.add(
                     DevicePushToken(
                         device_id=new_device.id,
@@ -147,12 +186,15 @@ def register_device(
             db.refresh(new_device)
             target_device = new_device
 
-        token = _generate_device_token(target_device.id, target_device.installation_id, secret)
+        token = create_device_token(target_device.id, target_device.installation_id, secret)
 
         response = DeviceResponse.model_validate(target_device)
         response.device_token = token
         return response
 
+    except HTTPException:
+        db.rollback()
+        raise
     except Exception as exc:
         db.rollback()
         logger.exception("Failed to register device: %s", exc)
@@ -166,18 +208,21 @@ def register_device(
     "/{device_id}",
     response_model=DeviceResponse,
     summary="Get Device Profile",
-    description="Retrieves public device profile by canonical device UUID.",
+    description="Retrieves authenticated device profile. Enforces strict ownership checks.",
 )
 def get_device(
     device_id: uuid.UUID,
-    db: Session | None = Depends(get_db),
+    current_device: AppDevice = Depends(get_current_device),
 ) -> DeviceResponse:
-    """Fetches device profile by ID."""
-    if db is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+    """
+    Fetches device profile by ID.
+    Strictly verifies that the caller owns the device profile requested.
+    Rejects cross-device access with HTTP 403 Forbidden.
+    """
+    if current_device.id != device_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: Cannot access another device's profile",
+        )
 
-    device = db.get(AppDevice, device_id)
-    if not device:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
-
-    return DeviceResponse.model_validate(device)
+    return DeviceResponse.model_validate(current_device)

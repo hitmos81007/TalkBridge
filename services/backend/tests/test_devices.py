@@ -1,6 +1,7 @@
 """
 Tests for device registration and profile API endpoints.
-Verifies Document 05 contracts, anonymous installation IDs, and E.164 phone validation.
+Verifies Document 05 contracts, anonymous installation IDs, E.164 phone validation,
+and strict device credential ownership verification.
 """
 
 import uuid
@@ -22,14 +23,14 @@ def test_register_device_success(client: TestClient):
     assert data["display_name"] == "Test Device 1"
     assert data["status"] == "active"
     assert data["device_token"] is not None
-    assert data["device_token"].startswith("tb_dev_")
+    assert data["device_token"].startswith("tb_dev.")
     assert "id" in data
     # Verify valid UUID returned
     uuid.UUID(data["id"])
 
 
-def test_register_device_idempotent(client: TestClient):
-    """Test that re-registering an existing installation is idempotent."""
+def test_register_device_idempotent_with_auth(client: TestClient):
+    """Test that re-registering an existing installation with valid credential proof succeeds."""
     install_id = f"test-inst-{uuid.uuid4()}"
     payload1 = {
         "installation_id": install_id,
@@ -37,20 +38,114 @@ def test_register_device_idempotent(client: TestClient):
     }
     res1 = client.post("/v1/devices/register", json=payload1)
     assert res1.status_code == 200
-    id1 = res1.json()["id"]
+    data1 = res1.json()
+    id1 = data1["id"]
+    token1 = data1["device_token"]
 
-    # Re-register with updated display name
+    # Re-register with updated display name using existing Bearer token
     payload2 = {
         "installation_id": install_id,
         "display_name": "Updated Name",
     }
-    res2 = client.post("/v1/devices/register", json=payload2)
+    res2 = client.post(
+        "/v1/devices/register",
+        json=payload2,
+        headers={"Authorization": f"Bearer {token1}"},
+    )
     assert res2.status_code == 200
     id2 = res2.json()["id"]
 
     # Must preserve the same canonical device ID
     assert id1 == id2
     assert res2.json()["display_name"] == "Updated Name"
+
+
+def test_reregister_device_without_auth_fails_401(client: TestClient):
+    """Test that attempting to re-register an existing installation without credentials is rejected."""
+    install_id = f"test-inst-{uuid.uuid4()}"
+    payload = {
+        "installation_id": install_id,
+        "display_name": "Original Device",
+    }
+    res1 = client.post("/v1/devices/register", json=payload)
+    assert res1.status_code == 200
+
+    # Attacker tries to hijack or re-register the existing installation ID
+    res2 = client.post("/v1/devices/register", json=payload)
+    assert res2.status_code == 401
+    assert "WWW-Authenticate" in res2.headers
+
+
+def test_reregister_device_with_invalid_token_fails_403(client: TestClient):
+    """Test that re-registering with an invalid or mismatched token is forbidden."""
+    install_id1 = f"test-inst-{uuid.uuid4()}"
+    res1 = client.post("/v1/devices/register", json={"installation_id": install_id1})
+    assert res1.status_code == 200
+
+    install_id2 = f"test-inst-{uuid.uuid4()}"
+    res2 = client.post("/v1/devices/register", json={"installation_id": install_id2})
+    assert res2.status_code == 200
+    token2 = res2.json()["device_token"]
+
+    # Attacker presents token for device 2 while re-registering installation 1
+    res3 = client.post(
+        "/v1/devices/register",
+        json={"installation_id": install_id1, "display_name": "Hijacked"},
+        headers={"Authorization": f"Bearer {token2}"},
+    )
+    assert res3.status_code == 403
+
+
+def test_get_device_with_valid_auth_success(client: TestClient):
+    """Test that an authenticated device can read its own profile."""
+    install_id = f"test-inst-{uuid.uuid4()}"
+    res = client.post(
+        "/v1/devices/register",
+        json={"installation_id": install_id, "display_name": "Auth Owner"},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    device_id = data["id"]
+    token = data["device_token"]
+
+    get_res = client.get(
+        f"/v1/devices/{device_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert get_res.status_code == 200
+    assert get_res.json()["id"] == device_id
+    assert get_res.json()["display_name"] == "Auth Owner"
+
+
+def test_get_device_without_auth_fails_401(client: TestClient):
+    """Test that querying device profile without authentication returns 401."""
+    install_id = f"test-inst-{uuid.uuid4()}"
+    res = client.post("/v1/devices/register", json={"installation_id": install_id})
+    assert res.status_code == 200
+    device_id = res.json()["id"]
+
+    get_res = client.get(f"/v1/devices/{device_id}")
+    assert get_res.status_code == 401
+
+
+def test_get_device_cross_device_access_fails_403(client: TestClient):
+    """Test that authenticated device cannot access another device's profile."""
+    # Register Device A
+    res_a = client.post("/v1/devices/register", json={"installation_id": f"test-inst-{uuid.uuid4()}"})
+    assert res_a.status_code == 200
+    token_a = res_a.json()["device_token"]
+
+    # Register Device B
+    res_b = client.post("/v1/devices/register", json={"installation_id": f"test-inst-{uuid.uuid4()}"})
+    assert res_b.status_code == 200
+    id_b = res_b.json()["id"]
+
+    # Device A attempts to access Device B's profile
+    get_res = client.get(
+        f"/v1/devices/{id_b}",
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert get_res.status_code == 403
 
 
 def test_register_device_with_phone_and_fcm(client: TestClient):
@@ -99,10 +194,3 @@ def test_both_v1_and_api_v1_routes_work(client: TestClient):
     install_id2 = f"test-inst-{uuid.uuid4()}"
     res2 = client.post("/api/v1/devices/register", json={"installation_id": install_id2})
     assert res2.status_code == 200
-
-
-def test_get_nonexistent_device_returns_404(client: TestClient):
-    """Test that querying a non-existent device returns 404."""
-    random_id = uuid.uuid4()
-    response = client.get(f"/v1/devices/{random_id}")
-    assert response.status_code == 404

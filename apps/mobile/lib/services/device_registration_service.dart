@@ -59,6 +59,10 @@ class HttpDeviceRegistrationService implements DeviceRegistrationService {
       final request = await effectiveClient.postUrl(uri);
       request.headers.contentType = ContentType.json;
 
+      if (currentIdentity.deviceToken != null && currentIdentity.deviceToken!.isNotEmpty) {
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${currentIdentity.deviceToken}');
+      }
+
       final bodyMap = <String, dynamic>{
         'installation_id': currentIdentity.installationId,
       };

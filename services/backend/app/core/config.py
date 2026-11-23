@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     FIREBASE_PROJECT_ID: str | None = None
     FCM_SERVICE_ACCOUNT_JSON: str | None = None
 
+    # Device Security & Authentication
+    DEVICE_AUTH_SECRET: str | None = None
+    ALLOW_OFFLINE_MOCK_REGISTRATION: bool = True
+
     @property
     def is_production(self) -> bool:
         return self.ENVIRONMENT.lower() == "production"
@@ -74,6 +78,7 @@ class Settings(BaseSettings):
             "EXOTEL_API_KEY",
             "EXOTEL_API_TOKEN",
             "FCM_SERVICE_ACCOUNT_JSON",
+            "DEVICE_AUTH_SECRET",
         }
         summary: dict[str, Any] = {}
         for key, value in self.model_dump().items():

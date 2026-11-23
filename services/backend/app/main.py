@@ -89,6 +89,7 @@ def create_application() -> FastAPI:
                     "message": exc.detail,
                 }
             },
+            headers=exc.headers,
         )
 
     @app.exception_handler(HTTPException)
@@ -101,6 +102,7 @@ def create_application() -> FastAPI:
                     "message": exc.detail,
                 }
             },
+            headers=exc.headers,
         )
 
     @app.exception_handler(Exception)
