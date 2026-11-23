@@ -188,3 +188,24 @@ def get_current_device(
         )
 
     return device
+
+
+def get_fernet_cipher(secret: str):
+    """Derives a deterministic 32-byte Fernet cipher key from the application secret."""
+    from cryptography.fernet import Fernet
+
+    derived_key = hashlib.sha256(secret.encode("utf-8")).digest()
+    fernet_key = base64.urlsafe_b64encode(derived_key)
+    return Fernet(fernet_key)
+
+
+def encrypt_push_token(raw_token: str, secret: str) -> str:
+    """Encrypts raw push token using authenticated AES Fernet encryption."""
+    cipher = get_fernet_cipher(secret)
+    return cipher.encrypt(raw_token.encode("utf-8")).decode("utf-8")
+
+
+def decrypt_push_token(ciphertext: str, secret: str) -> str:
+    """Decrypts ciphertext push token using authenticated AES Fernet encryption."""
+    cipher = get_fernet_cipher(secret)
+    return cipher.decrypt(ciphertext.encode("utf-8")).decode("utf-8")

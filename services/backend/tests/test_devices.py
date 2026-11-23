@@ -194,3 +194,76 @@ def test_both_v1_and_api_v1_routes_work(client: TestClient):
     install_id2 = f"test-inst-{uuid.uuid4()}"
     res2 = client.post("/api/v1/devices/register", json={"installation_id": install_id2})
     assert res2.status_code == 200
+
+
+def test_register_push_token_success(client: TestClient):
+    """Test registering an FCM push token for an authenticated device."""
+    install_id = f"test-inst-{uuid.uuid4()}"
+    res = client.post("/v1/devices/register", json={"installation_id": install_id})
+    assert res.status_code == 200
+    device_id = res.json()["id"]
+    token = res.json()["device_token"]
+
+    push_payload = {
+        "provider": "fcm",
+        "token": "fcm_test_device_token_xyz_9876543210_valid",
+    }
+    push_res = client.post(
+        f"/v1/devices/{device_id}/push-token",
+        json=push_payload,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert push_res.status_code == 200
+    push_data = push_res.json()
+    assert push_data["device_id"] == device_id
+    assert push_data["provider"] == "fcm"
+    assert push_data["active"] is True
+    assert "token_hash" in push_data
+    # Plaintext token MUST NOT be leaked in response
+    assert "fcm_test" not in str(push_data)
+
+
+def test_register_push_token_unauthenticated_fails_401(client: TestClient):
+    """Test that registering a push token without Bearer auth is rejected with 401."""
+    fake_id = uuid.uuid4()
+    push_payload = {
+        "provider": "fcm",
+        "token": "fcm_sample_token_unauthenticated_123",
+    }
+    push_res = client.post(f"/v1/devices/{fake_id}/push-token", json=push_payload)
+    assert push_res.status_code == 401
+
+
+def test_register_push_token_cross_device_fails_403(client: TestClient):
+    """Test that a device cannot register a push token on behalf of another device."""
+    res_a = client.post("/v1/devices/register", json={"installation_id": f"test-inst-{uuid.uuid4()}"})
+    assert res_a.status_code == 200
+    token_a = res_a.json()["device_token"]
+
+    res_b = client.post("/v1/devices/register", json={"installation_id": f"test-inst-{uuid.uuid4()}"})
+    assert res_b.status_code == 200
+    id_b = res_b.json()["id"]
+
+    # Device A attempts to register token for Device B
+    push_res = client.post(
+        f"/v1/devices/{id_b}/push-token",
+        json={"provider": "fcm", "token": "attacker_push_token_attempt_1234"},
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert push_res.status_code == 403
+
+
+def test_register_push_token_invalid_payload_fails_422(client: TestClient):
+    """Test that short or invalid push tokens fail validation."""
+    install_id = f"test-inst-{uuid.uuid4()}"
+    res = client.post("/v1/devices/register", json={"installation_id": install_id})
+    assert res.status_code == 200
+    device_id = res.json()["id"]
+    token = res.json()["device_token"]
+
+    push_res = client.post(
+        f"/v1/devices/{device_id}/push-token",
+        json={"provider": "fcm", "token": "short"},  # Min length is 10
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert push_res.status_code == 422

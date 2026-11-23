@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.security import (
     create_device_token,
+    encrypt_push_token,
     extract_bearer_token,
     get_current_device,
     get_device_secret,
@@ -22,7 +23,12 @@ from app.core.security import (
 )
 from app.db.session import get_db
 from app.models.device import AppDevice, DevicePushToken, UserPreference
-from app.schemas.device import DeviceRegisterRequest, DeviceResponse
+from app.schemas.device import (
+    DeviceRegisterRequest,
+    DeviceResponse,
+    PushTokenRegisterRequest,
+    PushTokenResponse,
+)
 
 logger = logging.getLogger("talkbridge.devices")
 router = APIRouter(prefix="/devices", tags=["Devices"])
@@ -226,3 +232,77 @@ def get_device(
         )
 
     return DeviceResponse.model_validate(current_device)
+
+
+@router.post(
+    "/{device_id}/push-token",
+    response_model=PushTokenResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Register Device Push Token",
+    description="Registers or updates an authenticated device FCM push token with SHA-256 indexing and encryption.",
+)
+def register_push_token(
+    device_id: uuid.UUID,
+    payload: PushTokenRegisterRequest,
+    current_device: AppDevice = Depends(get_current_device),
+    db: Session | None = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> PushTokenResponse:
+    """
+    Registers an FCM push token for an authenticated device.
+    - Requires Bearer token authentication matching the requested device_id.
+    - Computes a deterministic SHA-256 token_hash for lookup and duplicate detection.
+    - Stores the encrypted token_ciphertext using authenticated Fernet cipher.
+    - Never leaks or logs plaintext tokens.
+    """
+    if current_device.id != device_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: Cannot register push token for another device",
+        )
+
+    secret = get_device_secret(settings)
+    token_hash = hashlib.sha256(payload.token.encode("utf-8")).hexdigest()
+    token_ciphertext = encrypt_push_token(payload.token, secret)
+    now = datetime.now(UTC)
+
+    if db is None:
+        if not (settings.ENVIRONMENT == "development" and settings.ALLOW_OFFLINE_MOCK_REGISTRATION):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Database required for push token registration",
+            )
+        return PushTokenResponse(
+            device_id=current_device.id,
+            provider=payload.provider,
+            token_hash=token_hash,
+            active=True,
+            updated_at=now,
+        )
+
+    stmt = select(DevicePushToken).where(
+        DevicePushToken.device_id == current_device.id,
+        DevicePushToken.provider == payload.provider,
+    )
+    existing = db.scalars(stmt).first()
+    if existing:
+        existing.token_hash = token_hash
+        existing.token_ciphertext = token_ciphertext
+        existing.active = True
+        existing.updated_at = now
+        target_token = existing
+    else:
+        new_token = DevicePushToken(
+            device_id=current_device.id,
+            provider=payload.provider,
+            token_hash=token_hash,
+            token_ciphertext=token_ciphertext,
+            active=True,
+            updated_at=now,
+        )
+        db.add(new_token)
+        target_token = new_token
+
+    db.commit()
+    db.refresh(target_token)
+    return PushTokenResponse.model_validate(target_token)

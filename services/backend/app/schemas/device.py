@@ -58,3 +58,22 @@ class DeviceResponse(BaseModel):
     device_token: str | None = Field(default=None, description="Short-lived device credential for API authentication")
 
     model_config = {"from_attributes": True}
+
+
+class PushTokenRegisterRequest(BaseModel):
+    """Payload for registering or refreshing a push notification token."""
+
+    provider: Literal["fcm"] = Field(default="fcm", description="Push notification provider")
+    token: str = Field(min_length=10, max_length=1024, description="Raw device registration push token")
+
+
+class PushTokenResponse(BaseModel):
+    """Sanitized push token registration response. Never exposes plaintext token."""
+
+    device_id: uuid.UUID = Field(description="Associated device UUID")
+    provider: str = Field(description="Push notification provider")
+    token_hash: str = Field(description="SHA-256 hash of token for lookup")
+    active: bool = Field(description="Whether push delivery to this token is active")
+    updated_at: datetime = Field(description="Token registration timestamp")
+
+    model_config = {"from_attributes": True}

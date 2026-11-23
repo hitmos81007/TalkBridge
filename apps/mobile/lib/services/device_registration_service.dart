@@ -31,6 +31,13 @@ abstract class DeviceRegistrationService {
     String? phoneE164,
     String? fcmToken,
   });
+
+  /// Registers or rotates an FCM push token for an authenticated device.
+  Future<bool> registerPushToken({
+    required String deviceId,
+    required String bearerToken,
+    required String fcmToken,
+  });
 }
 
 /// Production implementation connecting to FastAPI control plane.
@@ -116,6 +123,38 @@ class HttpDeviceRegistrationService implements DeviceRegistrationService {
       }
     }
   }
+
+  @override
+  Future<bool> registerPushToken({
+    required String deviceId,
+    required String bearerToken,
+    required String fcmToken,
+  }) async {
+    final effectiveClient = client ?? HttpClient();
+    effectiveClient.connectionTimeout = const Duration(seconds: 8);
+
+    try {
+      final uri = Uri.parse('$baseUrl/v1/devices/$deviceId/push-token');
+      final request = await effectiveClient.postUrl(uri);
+      request.headers.contentType = ContentType.json;
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearerToken');
+
+      final body = jsonEncode({
+        'provider': 'fcm',
+        'token': fcmToken,
+      });
+
+      request.write(body);
+      final response = await request.close();
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (_) {
+      return false;
+    } finally {
+      if (client == null) {
+        effectiveClient.close();
+      }
+    }
+  }
 }
 
 /// Test fake for unit and widget testing without real network I/O.
@@ -159,5 +198,14 @@ class FakeDeviceRegistrationService implements DeviceRegistrationService {
     );
 
     return DeviceRegistrationResult.success(updated);
+  }
+
+  @override
+  Future<bool> registerPushToken({
+    required String deviceId,
+    required String bearerToken,
+    required String fcmToken,
+  }) async {
+    return shouldSucceed;
   }
 }
