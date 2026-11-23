@@ -181,5 +181,38 @@ void main() {
       expect(res5.isValid, isFalse);
       expect(res5.errorMessage, contains('too short'));
     });
+
+    test('15. Regression: Legitimate Indian mobile numbers whose national 10 digits begin with 91', () {
+      // Example: 9187654321 is a 10-digit number starting with 9 (allocated in India)
+      // Must NOT be mistaken for duplicate country code
+      final raw10 = PhoneNumberValidator.validate('9187654321');
+      expect(raw10.isValid, isTrue);
+      expect(raw10.nationalNumber, '9187654321');
+      expect(raw10.normalizedE164, '+919187654321');
+      expect(raw10.formattedDisplay, '+91 91876 54321');
+
+      // International format with +91
+      final withPlus91 = PhoneNumberValidator.validate('+919187654321');
+      expect(withPlus91.isValid, isTrue);
+      expect(withPlus91.nationalNumber, '9187654321');
+      expect(withPlus91.normalizedE164, '+919187654321');
+
+      // Formatted with spaces
+      final withSpaces = PhoneNumberValidator.validate('+91 91876 54321');
+      expect(withSpaces.isValid, isTrue);
+      expect(withSpaces.normalizedE164, '+919187654321');
+
+      // Domestic trunk prefix 0
+      final withTrunk = PhoneNumberValidator.validate('09187654321');
+      expect(withTrunk.isValid, isTrue);
+      expect(withTrunk.nationalNumber, '9187654321');
+      expect(withTrunk.normalizedE164, '+919187654321');
+
+      // Unprefixed 91 + 10 digits starting with 91 (total 12 digits: 91 + 9187654321)
+      final unprefixed12 = PhoneNumberValidator.validate('919187654321');
+      expect(unprefixed12.isValid, isTrue);
+      expect(unprefixed12.nationalNumber, '9187654321');
+      expect(unprefixed12.normalizedE164, '+919187654321');
+    });
   });
 }

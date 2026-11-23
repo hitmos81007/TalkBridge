@@ -262,7 +262,7 @@ void main() {
       // Check for +91 prefix indicator and Caller ID disclosure
       expect(find.textContaining('+91'), findsWidgets);
       expect(find.textContaining('Caller ID:'), findsOneWidget);
-      expect(find.textContaining('verified telephone bridge number'), findsOneWidget);
+      expect(find.textContaining('pending allocation'), findsOneWidget);
     });
 
     testWidgets('Phone input: Entering invalid number displays inline validation error and blocks call',

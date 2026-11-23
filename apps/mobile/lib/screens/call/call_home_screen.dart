@@ -441,7 +441,7 @@ class _CallHomeScreenState extends State<CallHomeScreen> {
                     SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Caller ID: Counterpart will receive a phone call from TalkBridge\'s verified telephone bridge number (+91 80 4736 xxxx), not your personal phone SIM.',
+                        'Caller ID: Counterpart will receive a phone call from TalkBridge bridge number — pending allocation, not your personal phone SIM.',
                         style: TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.35),
                       ),
                     ),

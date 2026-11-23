@@ -93,11 +93,22 @@
   - Static analysis clean: `dart analyze lib test` (0 issues).
   - Debug APK compiled successfully in 88.9s.
 
+- [x] **Task 3.3 (Hour 15):** Active Call Screen and Explicit Call-State View Model:
+  - Strongly typed immutable call models: `CallStatus` (all 11 Document 03 states), `TranslationMode`, `CallDirection`, and `CallSession`.
+  - Event-driven `CallController` (`ChangeNotifier`) acting as explicit state machine with transition validation, ticker duration counter, and late-event rejection.
+  - Defined `CallService` interface with `UnavailableCallService` (production default) and `FakeCallService` (test only).
+  - Built `ActiveCallScreen` following Material 3 Dark theme with direction and status badge, counterpart number, duration counter, native Tamil/Telugu language pair card, failure/expired alerts, live captions area, translation toggle, and pending audio controls.
+  - Verified telephony boundary: zero simulated calls, zero fake audio waveforms.
+  - Fixed preliminary Hour 14 checks: phone number validator regression test for national 91 numbers; updated caller ID disclosure notice.
+  - 76 total automated tests passing cleanly (`flutter test`).
+  - Static analysis clean: `dart analyze lib test` (0 issues).
+  - Compiled Android debug APK cleanly in 70.3s (`build\app\outputs\flutter-apk\app-debug.apk`).
+
 ---
 
 ## 3. Pending Milestones in Phase 2
 
-- [ ] **Hours 15–18:** Active call screen mock, device credentials, and Firebase setup.
+- [ ] **Hours 16–18:** Device registration, backend API client, and Firebase setup.
 
 ---
 
@@ -115,4 +126,4 @@
 ## 5. Next Immediate Action
 
 Awaiting user approval to proceed to:
-- **Task 3.3: Active Call Screen & Explicit Call-State View Model (Hour 15)**
+- **Task 3.4: Device Registration & Backend API Client Foundation (Hour 16)**

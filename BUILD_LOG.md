@@ -352,3 +352,75 @@ This document tracks all implementation steps, test executions, commands, and op
 
 ### Next Planned Task:
 - **Task 3.3: Active Call Screen & Explicit Call-State View Model (Hour 15)**
+
+---
+
+## Task 3.3: Active Call Screen and Explicit Call-State View Model (Hour 15)
+
+- **Date:** 2026-11-23
+- **Status:** PASS (Strict state machine call models, event-driven CallController, production UnavailableCallService, responsive ActiveCallScreen adhering to Material 3 dark theme, zero fake calls/waveforms, 76 total automated tests passing, debug APK compiled in 70.3s)
+- **Phase:** Phase 2 - App/Backend Foundation (Hours 7-18)
+
+### Changes Made:
+1. **Preliminary Hour 14 Checks & Corrections:**
+   - Indian mobile number validator (`apps/mobile/lib/utils/phone_number_validator.dart`): Verified national 10-digit mobile numbers starting with `91` (e.g. `9187654321`) are treated as legitimate national mobile numbers and not rejected as duplicate country codes. Added regression unit test in `test/utils/phone_number_validator_test.dart`.
+   - Caller ID Notice (`apps/mobile/lib/screens/call/call_home_screen.dart`): Replaced illustrative numbers with honest notice: `"TalkBridge bridge number — pending allocation"`. Updated expectation in `test/widget_test.dart`.
+2. **Strongly Typed Call State Models (`apps/mobile/lib/models/`):**
+   - `apps/mobile/lib/models/call_state.dart`: Defined `CallStatus` enum with all 11 Document 03 states (`idle`, `requesting`, `ringing`, `waitingForApp`, `connecting`, `connectedPassthrough`, `connectedTranslated`, `ending`, `ended`, `failed`, `expired`), `TranslationMode` (`passthrough`, `activating`, `translating`, `pausing`), and `CallDirection` (`outgoing`, `incoming`).
+   - `apps/mobile/lib/models/call_session.dart`: Created immutable `CallSession` data class holding session ID, direction, counterpart number, language pair, call status, translation mode, start time, duration, end reason, and error message. Included convenience status getters and `copyWith()`.
+3. **Event-Driven Call Controller (`apps/mobile/lib/controllers/call_controller.dart`):**
+   - Implemented `CallController` (`ChangeNotifier`) acting as an explicit state machine for call lifecycle events.
+   - Enforces valid transition paths, rejects invalid jumps, prevents terminated calls from resurrecting on late events, and increments duration via periodic ticker during connected states.
+   - Guarded translation toggle: only active when connected; enters intermediate `activating` / `pausing` pending authoritative backend acknowledgment.
+4. **Call Service Boundary (`apps/mobile/lib/services/call_service.dart`):**
+   - Defined `CallService` abstract interface for start, end, and toggle translation actions.
+   - Created `UnavailableCallService` (production default) enforcing honest telephony boundaries ("Telephony integration pending Phase 3").
+   - Created `FakeCallService` for controlled unit/widget test scenarios only.
+5. **Active Call Screen (`apps/mobile/lib/screens/call/active_call_screen.dart`):**
+   - Built Material 3 Dark theme screen (`#0B1020` background, `#141C2E` surface, `#6558E8` accent, `#21B89A` translation, `#F59E0B` warning, `#EF4444` danger).
+   - Displayed:
+     - Top header: Direction badge ("Outgoing Call" / "Incoming Call") and call status pill with color-coded dot indicator.
+     - Counterpart phone number in large prominent font with tabular-figure call duration counter (`MM:SS`).
+     - Tamil/Telugu language pair card with native scripts (`தமிழ்` ↔ `తెలుగు`) and dynamic direction indicators.
+     - Failure / Expired alerts with clear, human-readable explanations.
+     - Live captions area with honest Phase 6 placeholder text and dashed border.
+     - Translation mode control button (`Start Translation` / `Pause Translation (Normal Audio)`) with pending progress indicators.
+     - Audio route controls (Mute, Speaker) clearly labeled as pending Phase 3 audio integration with informational SnackBars on tap.
+     - Prominent End Call button (red, minimum height 50dp, >= 48dp touch target) or "Return to Call Home" button when terminated.
+     - Responsive single-child scroll layout without overflow, even on small screens (320x480).
+     - Strictly avoided simulated telephony audio, fake connection states, or fake audio waveforms.
+6. **Automated Testing Suite (`apps/mobile/test/`):**
+   - `test/controllers/call_controller_test.dart`: 15 comprehensive unit tests covering:
+     1. Initial idle state.
+     2. Outgoing lifecycle: requesting -> ringing.
+     3. Ringing -> connecting.
+     4. Connecting -> connectedPassthrough.
+     5. Connected passthrough -> translation activating pending.
+     6. Authoritative backend acknowledgment -> connectedTranslated.
+     7. Translation pause pending.
+     8. Authoritative backend acknowledgment -> connectedPassthrough (paused).
+     9. Connected -> ending -> ended.
+     10. Failed call handling with error message.
+     11. Expired call handling.
+     12. Invalid transition rejection.
+     13. Idempotent duplicate event handling.
+     14. Late event rejection after termination.
+     15. Incoming call waiting state and acceptance.
+   - `test/screens/active_call_screen_test.dart`: 8 widget tests covering:
+     1. Ringing status and counterpart number rendering.
+     2. Tamil/Telugu pair with native scripts.
+     3. Translation indicator for active translation.
+     4. Pending translation activation status.
+     5. Mute and speaker pending labels and disclosure snackbars.
+     6. Ended state with "Return to Call Home" action.
+     7. Failed state error message display.
+     8. Small screen (320x480) overflow-free rendering.
+   - `test/utils/phone_number_validator_test.dart`: Added regression test for national 10-digit numbers starting with `91`.
+   - `test/widget_test.dart`: Updated caller ID notice assertion to match allocated bridge notice.
+   - Total test suite: 76 tests passing (`flutter test` -> PASS).
+7. **Static Analysis & Build Verification:**
+   - `dart analyze lib test`: `No issues found!` (0 errors, 0 warnings, 0 lints).
+   - `flutter build apk --debug`: Compiled `build\app\outputs\flutter-apk\app-debug.apk` in 70.3s (Application ID: `com.talkbridge.prototype`).
+
+### Next Planned Task:
+- **Task 3.4: Device Registration & Backend API Client Foundation (Hour 16)**
