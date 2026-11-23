@@ -55,5 +55,6 @@ class DeviceResponse(BaseModel):
     status: Literal["active", "disabled"] = Field(description="Current device status")
     created_at: datetime = Field(description="Registration timestamp")
     last_seen_at: datetime | None = Field(default=None, description="Last activity timestamp")
+    device_token: str | None = Field(default=None, description="Short-lived device credential for API authentication")
 
     model_config = {"from_attributes": True}

@@ -1,16 +1,20 @@
 import 'package:flutter/material.dart';
 import '../../app/app_theme.dart';
+import '../../controllers/device_controller.dart';
 import '../../services/permission_service.dart';
+import '../../widgets/device_scope.dart';
 import '../../widgets/preferences_scope.dart';
 
 /// Settings screen for configuring languages, inspecting permissions,
-/// and reviewing privacy disclosures.
+/// registering device identity, and reviewing privacy disclosures.
 class SettingsScreen extends StatefulWidget {
   final PermissionService permissionService;
+  final DeviceController? deviceController;
 
   const SettingsScreen({
     super.key,
     this.permissionService = const DevicePermissionService(),
+    this.deviceController,
   });
 
   @override
@@ -86,6 +90,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final prefs = PreferencesScope.of(context);
+    final device = widget.deviceController ?? DeviceScope.maybeOf(context);
 
     return Scaffold(
       appBar: AppBar(
@@ -234,6 +239,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(height: 24),
 
+            // Section: Device & Network Identity (Hour 16)
+            if (device != null) ...[
+              const Text(
+                'DEVICE & NETWORK IDENTITY',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textMuted,
+                  letterSpacing: 1.1,
+                ),
+              ),
+              const SizedBox(height: 10),
+              _DeviceIdentityCard(controller: device),
+              const SizedBox(height: 24),
+            ],
+
             // Section: Privacy & Ethics
             const Text(
               'PRIVACY & SECURITY',
@@ -280,6 +301,186 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _DeviceIdentityCard extends StatelessWidget {
+  final DeviceController controller;
+
+  const _DeviceIdentityCard({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final identity = controller.identity;
+        final isRegistered = controller.isRegistered;
+        final statusColor = isRegistered ? AppColors.translationActive : AppColors.warning;
+
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header with status badge
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'App Installation ID',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: statusColor.withAlpha(38),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: statusColor),
+                      ),
+                      child: Text(
+                        identity?.statusLabel ?? 'Local Only (Unregistered)',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: statusColor),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+
+                // Installation UUID Display
+                SelectableText(
+                  identity?.installationId ?? 'Generating identity...',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontFamily: 'monospace',
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Anonymous installation UUID v4 — no hardware fingerprinting.',
+                  style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+                ),
+
+                // Registered Details
+                if (isRegistered) ...[
+                  const Divider(height: 24),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Backend Device ID', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          identity?.deviceId != null
+                              ? '${identity!.deviceId!.substring(0, 13)}...'
+                              : 'Unknown',
+                          textAlign: TextAlign.end,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13, fontFamily: 'monospace', color: AppColors.textPrimary),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Assigned Bridge DID', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          identity?.assignedDid ?? 'TalkBridge bridge number — pending allocation',
+                          textAlign: TextAlign.end,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13, color: AppColors.translationActive),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+
+                // Error / Success Feedback
+                if (controller.errorMessage != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.danger.withAlpha(38),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.danger),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.error_outline, size: 18, color: AppColors.danger),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            controller.errorMessage!,
+                            style: const TextStyle(fontSize: 12, color: AppColors.textPrimary),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else if (controller.successMessage != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.translationActive.withAlpha(38),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.translationActive),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.check_circle_outline, size: 18, color: AppColors.translationActive),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            controller.successMessage!,
+                            style: const TextStyle(fontSize: 12, color: AppColors.textPrimary),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+
+                const Divider(height: 24),
+
+                // Action button
+                SizedBox(
+                  width: double.infinity,
+                  child: controller.isLoading
+                      ? const Center(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                        )
+                      : ElevatedButton.icon(
+                          onPressed: () => controller.registerDevice(),
+                          icon: Icon(isRegistered ? Icons.sync : Icons.cloud_upload_outlined, size: 18),
+                          label: Text(isRegistered ? 'Sync Device Profile' : 'Register with TalkBridge'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: isRegistered ? AppColors.surface : AppColors.primary,
+                            foregroundColor: isRegistered ? AppColors.textPrimary : Colors.white,
+                            side: isRegistered ? const BorderSide(color: AppColors.border) : null,
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

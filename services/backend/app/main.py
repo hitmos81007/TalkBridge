@@ -134,7 +134,8 @@ def create_application() -> FastAPI:
     # Mount health router at root for GET /health and GET /health/ready
     app.include_router(health_router)
 
-    # Mount versioned API router under /api/v1 (e.g. GET /api/v1/health)
+    # Mount versioned API router under both /v1 and /api/v1 (e.g. POST /v1/devices/register)
+    app.include_router(api_router, prefix="/v1")
     app.include_router(api_router, prefix=current_settings.API_V1_PREFIX)
 
     return app

@@ -1,23 +1,29 @@
 import 'package:flutter/material.dart';
 import 'app_theme.dart';
+import '../controllers/device_controller.dart';
 import '../controllers/preferences_controller.dart';
 import '../screens/call/call_home_screen.dart';
 import '../screens/history/history_screen.dart';
 import '../screens/onboarding/welcome_screen.dart';
 import '../screens/settings/settings_screen.dart';
+import '../services/device_identity_repository.dart';
+import '../services/device_registration_service.dart';
 import '../services/local_preferences_repository.dart';
 import '../services/permission_service.dart';
+import '../widgets/device_scope.dart';
 import '../widgets/preferences_scope.dart';
 
 /// Root application widget for TalkBridge.
 class TalkBridgeApp extends StatefulWidget {
   final PermissionService permissionService;
   final PreferencesController? preferencesController;
+  final DeviceController? deviceController;
 
   const TalkBridgeApp({
     super.key,
     this.permissionService = const DevicePermissionService(),
     this.preferencesController,
+    this.deviceController,
   });
 
   @override
@@ -27,6 +33,8 @@ class TalkBridgeApp extends StatefulWidget {
 class _TalkBridgeAppState extends State<TalkBridgeApp> {
   late final PreferencesController _controller;
   late final bool _internalController;
+  late final DeviceController _deviceController;
+  late final bool _internalDeviceController;
 
   @override
   void initState() {
@@ -41,12 +49,27 @@ class _TalkBridgeAppState extends State<TalkBridgeApp> {
       _internalController = true;
       _controller.load();
     }
+
+    if (widget.deviceController != null) {
+      _deviceController = widget.deviceController!;
+      _internalDeviceController = false;
+    } else {
+      _deviceController = DeviceController(
+        repository: LocalDeviceIdentityRepository(),
+        registrationService: HttpDeviceRegistrationService(),
+      );
+      _internalDeviceController = true;
+      _deviceController.initialize();
+    }
   }
 
   @override
   void dispose() {
     if (_internalController) {
       _controller.dispose();
+    }
+    if (_internalDeviceController) {
+      _deviceController.dispose();
     }
     super.dispose();
   }
@@ -55,13 +78,16 @@ class _TalkBridgeAppState extends State<TalkBridgeApp> {
   Widget build(BuildContext context) {
     return PreferencesScope(
       controller: _controller,
-      child: MaterialApp(
-        title: 'TalkBridge',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.darkTheme,
-        home: _AppStartupGate(
-          controller: _controller,
-          permissionService: widget.permissionService,
+      child: DeviceScope(
+        controller: _deviceController,
+        child: MaterialApp(
+          title: 'TalkBridge',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.darkTheme,
+          home: _AppStartupGate(
+            controller: _controller,
+            permissionService: widget.permissionService,
+          ),
         ),
       ),
     );

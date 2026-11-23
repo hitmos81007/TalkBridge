@@ -103,12 +103,24 @@
   - 76 total automated tests passing cleanly (`flutter test`).
   - Static analysis clean: `dart analyze lib test` (0 issues).
   - Compiled Android debug APK cleanly in 70.3s (`build\app\outputs\flutter-apk\app-debug.apk`).
+- [x] **Task 3.4 (Hour 16):** Secure Local Preference Storage & Demo Device Registration UI/Service:
+  - Implemented backend endpoints `POST /v1/devices/register` and `GET /v1/devices/{id}` with anonymous UUID v4 installation identity and HMAC credential tokens.
+  - Added 7 backend unit tests covering registration, idempotency, E.164 phone formatting, validation, and nonexistent lookups (40 total backend tests passing).
+  - Backend lint and format clean (`ruff check .`, `ruff format --check .`).
+  - Implemented pure Dart UUID v4 generator with zero third-party dependencies (`uuid_generator.dart`).
+  - Implemented `DeviceIdentity` immutable model and `LocalDeviceIdentityRepository` with `SharedPreferencesAsync` persistence and headless test fallback.
+  - Implemented `DeviceRegistrationService` contract, `HttpDeviceRegistrationService` client, and `FakeDeviceRegistrationService`.
+  - Implemented `DeviceController` (`ChangeNotifier`) and `DeviceScope` for dependency injection.
+  - Enhanced `SettingsScreen` with **DEVICE & NETWORK IDENTITY** card: displays anonymous installation ID, registration status badge, backend device ID, assigned bridge DID, and register/sync actions.
+  - 20 new mobile unit and widget tests added (96 total Flutter mobile tests passing).
+  - Flutter static analysis clean (`dart analyze lib test` -> 0 issues).
+  - Debug APK compiled cleanly in 90.1s (`build\app\outputs\flutter-apk\app-debug.apk`).
 
 ---
 
 ## 3. Pending Milestones in Phase 2
 
-- [ ] **Hours 16–18:** Device registration, backend API client, and Firebase setup.
+- [ ] **Hours 17–18:** Firebase project, FCM token registration, and baseline APK verification.
 
 ---
 
@@ -126,4 +138,4 @@
 ## 5. Next Immediate Action
 
 Awaiting user approval to proceed to:
-- **Task 3.4: Device Registration & Backend API Client Foundation (Hour 16)**
+- **Task 3.5: Firebase Project & FCM Token Registration (Hour 17)**

@@ -2,9 +2,10 @@
 
 from fastapi import APIRouter
 
-from app.api.routes import health
+from app.api.routes import devices, health
 
 api_router = APIRouter()
 
 # Register modular routes
 api_router.include_router(health.router)
+api_router.include_router(devices.router)

@@ -424,3 +424,57 @@ This document tracks all implementation steps, test executions, commands, and op
 
 ### Next Planned Task:
 - **Task 3.4: Device Registration & Backend API Client Foundation (Hour 16)**
+
+---
+
+## Task 3.4: Secure Local Preference Storage & Demo Device Registration UI/Service (Hour 16)
+
+- **Date:** 2026-11-23
+- **Status:** PASS (FastAPI POST /v1/devices/register and GET /v1/devices/{id}, anonymous UUID v4 installation identity, LocalDeviceIdentityRepository with in-memory fallback, HttpDeviceRegistrationService client, DeviceController state management, SettingsScreen Device Identity & Registration section, 40 backend tests passing, 96 Flutter mobile tests passing, debug APK compiled in 90.1s)
+- **Phase:** Phase 2 - App/Backend Foundation (Hours 7-18)
+
+### Changes Made:
+1. **Backend Device Registration API (`services/backend/app/`):**
+   - Implemented route `POST /v1/devices/register` (and `/api/v1/devices/register`) in `app/api/routes/devices.py`:
+     - Accepts `DeviceRegisterRequest` (`installation_id`, optional `phone_e164`, `display_name`, `fcm_token`).
+     - Idempotent registration against PostgreSQL `app_devices` table.
+     - Creates default `user_preferences` (`ta-IN` <-> `te-IN`) and hashes FCM token using SHA-256 into `device_push_tokens`.
+     - Returns canonical device UUID and signed HMAC device credential token (`tb_dev_...`).
+     - Provides in-memory fallback for offline/local development when DB is unconfigured.
+   - Implemented route `GET /v1/devices/{device_id}`:
+     - Public profile lookup by UUID with 404 for nonexistent devices.
+   - Registered `devices.router` in `app/api/router.py` and mounted `/v1` prefix in `app/main.py`.
+   - Updated `DeviceResponse` in `app/schemas/device.py` to include `device_token`.
+2. **Backend Automated Tests (`services/backend/tests/test_devices.py`):**
+   - Added 7 focused tests: successful registration, idempotent re-registration, valid E.164 phone & FCM token, invalid phone rejection (422), too-short installation ID rejection (422), dual `/v1` and `/api/v1` path compatibility, and 404 on nonexistent device.
+   - Total backend test suite: 40 tests passing (`uv run pytest -m "not integration"` -> PASS).
+   - Code formatting and linting: `ruff check .` (0 errors), `ruff format --check .` (clean).
+3. **Flutter Device Identity Model & Repository (`apps/mobile/lib/`):**
+   - Created pure Dart UUID v4 generator (`apps/mobile/lib/utils/uuid_generator.dart`) using cryptographically secure `Random.secure()` without hardware identifiers or third-party packages.
+   - Created `DeviceIdentity` model (`apps/mobile/lib/models/device_identity.dart`): immutable value object with `installationId`, `deviceId`, `assignedDid`, `displayName`, `deviceToken`, `registeredAt`, `isRegistered` status, and JSON serialization.
+   - Created `DeviceIdentityRepository` contract and `LocalDeviceIdentityRepository` (`apps/mobile/lib/services/device_identity_repository.dart`) with `SharedPreferencesAsync` persistence and seamless in-memory fallback for headless test environments.
+4. **Device Registration Service & Controller (`apps/mobile/lib/`):**
+   - Created `DeviceRegistrationService` interface and `HttpDeviceRegistrationService` (`apps/mobile/lib/services/device_registration_service.dart`) using standard Dart `HttpClient` with connection timeout and network error handling.
+   - Created `FakeDeviceRegistrationService` for deterministic unit and widget testing.
+   - Built `DeviceController` (`apps/mobile/lib/controllers/device_controller.dart`) extending `ChangeNotifier` to manage identity loading, registration actions, and loading/error feedback.
+   - Created `DeviceScope` (`apps/mobile/lib/widgets/device_scope.dart`) `InheritedNotifier` for dependency injection.
+5. **Settings Screen Integration (`apps/mobile/lib/screens/settings/settings_screen.dart`):**
+   - Added **DEVICE & NETWORK IDENTITY** card:
+     - Displays anonymous Installation ID with note: *"Anonymous installation UUID v4 — no hardware fingerprinting"*.
+     - Displays Status badge: green "Registered" or orange "Local Only (Unregistered)".
+     - If registered: displays Backend Device ID and Assigned Bridge DID (`TalkBridge bridge number — pending allocation`).
+     - "Register with TalkBridge" / "Sync Device Profile" action button with loading spinner and inline error/success feedback.
+6. **Mobile Test Suite (`apps/mobile/test/`):**
+   - `test/models/device_identity_test.dart`: 5 unit tests for factory, registration state, copyWith, JSON serialization, and equality.
+   - `test/utils/uuid_generator_test.dart`: 2 unit tests verifying RFC 4122 v4 format compliance and collision-free generation.
+   - `test/services/device_identity_repository_test.dart`: 4 unit tests covering fresh UUID generation, persistence, initial values, and clear.
+   - `test/services/device_registration_service_test.dart`: 2 unit tests for success and failure handling.
+   - `test/controllers/device_controller_test.dart`: 4 unit tests for initialization, successful registration, failed registration, and clearing messages.
+   - `test/screens/settings_device_identity_test.dart`: 3 widget tests for unregistered rendering, registration tap flow, and error banner display.
+   - Total mobile test suite: 96 tests passing (`flutter test` -> PASS).
+7. **Static Analysis & Build Verification:**
+   - `dart analyze lib test`: `No issues found!` (0 errors, 0 warnings, 0 lints).
+   - `flutter build apk --debug`: Compiled `build\app\outputs\flutter-apk\app-debug.apk` in 90.1s (Application ID: `com.talkbridge.prototype`).
+
+### Next Planned Task:
+- **Task 3.5: Firebase Project & FCM Token Registration (Hour 17)**
