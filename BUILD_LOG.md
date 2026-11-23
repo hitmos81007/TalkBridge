@@ -304,3 +304,51 @@ This document tracks all implementation steps, test executions, commands, and op
 
 ### Next Planned Task:
 - **Task 3.2: Dialpad / Phone Number Input Validation (Hour 14)**
+
+---
+
+## Task 3.2: Dialpad, Phone Number Input Validation and E.164 Normalization (Hour 14)
+
+- **Date:** 2026-11-23
+- **Status:** PASS (Reusable phone validator & E.164 normalizer, modular dialpad widget, CallHomeScreen country code indicator & real-time inline validation, 52 total automated tests passing, debug APK compiled in 88.9s)
+- **Phase:** Phase 2 - App/Backend Foundation (Hours 7-18)
+
+### Changes Made:
+1. **Phone Number Model & Normalizer (`apps/mobile/lib/utils/phone_number_validator.dart`):**
+   - Created `PhoneNumberValidator` utility and immutable `PhoneNumberValidationResult` data class.
+   - Separate normalization (`normalizeToE164`) from validation (`validate`).
+   - Specifically configured for Indian mobile numbers (`+91`):
+     - Requires exactly 10 national digits.
+     - Validates valid Indian mobile prefixes (must start with 6, 7, 8, or 9 per TRAI allocations).
+     - Handles Indian domestic trunk prefix `0` (e.g. `09876543210` -> `+919876543210`).
+     - Handles un-prefixed country code `91` (e.g. `91 9876543210` -> `+919876543210`).
+     - Normalizes valid numbers to canonical E.164: `+919876543210`.
+     - Formats for standard 5+5 display: `+91 98765 43210`.
+     - Rejects duplicate `+91` codes, letters, special characters, short codes (`*121#`, `#123#`), extensions, too-short and too-long numbers.
+     - Never throws uncaught exceptions on empty, null, or malformed input.
+2. **Modular Dialpad Widget (`apps/mobile/lib/widgets/dialpad.dart`):**
+   - Created `Dialpad` with touch-accessible buttons (`width: 64`, `height: 60`, $\ge 48$dp minimum touch targets).
+   - Rows `1`-`3`, `4`-`6`, `7`-`9`, and bottom row with `+` action button, `0 (+)` digit button, and backspace button (with long-press to clear).
+   - Connected directly to `TextEditingController` without duplicating state.
+   - Does not treat `*` or `#` as valid E.164 mobile input.
+3. **Call Screen Improvements (`apps/mobile/lib/screens/call/call_home_screen.dart`):**
+   - Added country code badge (`🇮🇳 +91`) with vertical divider inside the text field prefix.
+   - Added clear button (`Icons.clear`) when text is present.
+   - Added keyboard/dialpad toggle button to switch between Android soft keyboard and on-screen dialpad.
+   - Integrated real-time inline validation feedback:
+     - Positive confirmation with green checkmark and formatted display preview when valid.
+     - Red inline error message when invalid after call attempt or on error.
+   - Displayed Caller ID disclosure notice per Document 04 Design Brief (*"Counterpart will receive a phone call from TalkBridge's verified telephone bridge number (+91 80 4736 xxxx), not your personal phone SIM"*).
+   - "Call with Translation" button validates input before displaying dialog:
+     - Invalid input: blocks call initiation and shows inline error.
+     - Valid input: displays honest "Telephony Not Configured" explanation along with the validated destination and canonical E.164 format. Zero fake calls are simulated.
+4. **Automated Testing Suite (`apps/mobile/test/`):**
+   - `test/utils/phone_number_validator_test.dart`: 14 unit tests covering 10-digit mobile, +91 international format, spaces, separators (hyphens/dots/parens), trunk prefix (0), empty/null, too-short, too-long, invalid prefix (5, 1, 2, 3, 4 vs 6, 7, 8, 9), alphabetic input, non-Indian/malformed country codes, duplicate country codes, canonical E.164 output, and unsupported extensions/special codes.
+   - `test/widget_test.dart`: 11 widget tests covering country code & caller ID presence, invalid input inline error & call blocking, valid input confirmation & honest dialog, formatted pasted input normalization, dialpad toggle/digit entry/backspace, language persistence and dynamic swapping, corrupted storage recovery, and error retry state.
+   - Total test suite: 52 tests passing (`flutter test` -> PASS).
+5. **Static Analysis & Build Verification:**
+   - `dart analyze lib test`: `No issues found!` (0 errors, 0 warnings, 0 lints).
+   - `flutter build apk --debug`: Compiled `build\app\outputs\flutter-apk\app-debug.apk` in 88.9s (Application ID: `com.talkbridge.prototype`).
+
+### Next Planned Task:
+- **Task 3.3: Active Call Screen & Explicit Call-State View Model (Hour 15)**

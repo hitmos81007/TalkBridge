@@ -2,7 +2,7 @@
 
 **Current Date:** 2026-11-23  
 **Current Phase:** Phase 2 — App/Backend Foundation (Hours 7–18)  
-**Overall Status:** GREEN (On track — Hours 7–13 Milestones Complete)
+**Overall Status:** GREEN (On track — Hours 7–14 Milestones Complete)
 
 ---
 
@@ -11,7 +11,7 @@
 | Phase | Description | Hours | Status | Target Completion |
 |---|---|---:|---|---|
 | Phase 1 | Setup and Provider Gate | 1–6 | **COMPLETE** | Hour 6 |
-| **Phase 2** | **App/Backend Foundation** | **7–18** | **IN PROGRESS** (Hours 7–13 complete) | **Hour 18** |
+| **Phase 2** | **App/Backend Foundation** | **7–18** | **IN PROGRESS** (Hours 7–14 complete) | **Hour 18** |
 | Phase 3 | LiveKit Android Media | 19–24 | PENDING | Hour 24 |
 | Phase 4 | Exotel/LiveKit PSTN | 25–30 | PENDING | Hour 30 |
 | Phase 5 | Call Control & Isolated Worker | 31–42 | PENDING | Hour 42 |
@@ -82,12 +82,22 @@
   - 34 automated unit and widget tests passing cleanly (`flutter test`).
   - Static analysis clean: `dart analyze lib test` (0 errors, 0 warnings, 0 lints).
   - Compiled Android debug APK cleanly: `build\app\outputs\flutter-apk\app-debug.apk` (Application ID: `com.talkbridge.prototype`).
+- [x] **Task 3.2 (Hour 14):** Dialpad, Phone Number Input Validation and E.164 Normalization:
+  - Implemented `PhoneNumberValidator` and `PhoneNumberValidationResult` enforcing v1 Indian mobile numbering rules (+91).
+  - Supported common formats (10-digit, +91, internal spaces, separators, trunk prefix `0`, un-prefixed `91`).
+  - Implemented canonical E.164 normalization (`+919876543210`) and 5+5 display formatting (`+91 98765 43210`).
+  - Built modular `Dialpad` widget with accessible touch targets ($\ge 48$dp) connected to `TextEditingController`.
+  - Improved `CallHomeScreen` with country code indicator (`🇮🇳 +91`), clear button, dialpad/keyboard toggle, real-time validation badges, and Caller ID disclosure notice.
+  - Call button strictly validates input: blocks invalid numbers without fake calls; valid numbers show honest "Telephony Not Configured" explanation with verified destination.
+  - 14 validator unit tests + 11 widget tests passing (52 total project tests passing).
+  - Static analysis clean: `dart analyze lib test` (0 issues).
+  - Debug APK compiled successfully in 88.9s.
 
 ---
 
 ## 3. Pending Milestones in Phase 2
 
-- [ ] **Hours 14–18:** Call dialer validation, active call screen mock, device credentials, and Firebase setup.
+- [ ] **Hours 15–18:** Active call screen mock, device credentials, and Firebase setup.
 
 ---
 
@@ -105,4 +115,4 @@
 ## 5. Next Immediate Action
 
 Awaiting user approval to proceed to:
-- **Task 3.2: Dialpad / Phone Number Input Validation (Hour 14)**
+- **Task 3.3: Active Call Screen & Explicit Call-State View Model (Hour 15)**

@@ -6,9 +6,10 @@ import 'package:talkbridge/models/language_preferences.dart';
 import 'package:talkbridge/screens/onboarding/welcome_screen.dart';
 import 'package:talkbridge/services/fake_preferences_repository.dart';
 import 'package:talkbridge/services/permission_service.dart';
+import 'package:talkbridge/widgets/dialpad.dart';
 
 void main() {
-  group('TalkBridge Onboarding & App Shell Navigation Tests (Hour 13)', () {
+  group('TalkBridge App Shell, Onboarding & Call Dialpad Tests (Hours 13-14)', () {
     late FakePermissionService fakePermissionService;
 
     setUp(() {
@@ -123,8 +124,8 @@ void main() {
       // Onboarding bypassed
       expect(find.byType(WelcomeScreen), findsNothing);
       expect(find.text('Call with Translation'), findsOneWidget);
-      expect(find.text('தமிழ் (Tamil)'), findsOneWidget);
-      expect(find.text('తెలుగు (Telugu)'), findsOneWidget);
+      expect(find.textContaining('தமிழ் (Tamil)'), findsOneWidget);
+      expect(find.textContaining('తెలుగు (Telugu)'), findsOneWidget);
 
       // Bottom navigation tabs are available
       expect(find.text('Call'), findsOneWidget);
@@ -153,8 +154,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Call screen initial state
-      expect(find.text('தமிழ் (Tamil)'), findsOneWidget);
-      expect(find.text('తెలుగు (Telugu)'), findsOneWidget);
+      expect(find.textContaining('தமிழ் (Tamil)'), findsOneWidget);
+      expect(find.textContaining('తెలుగు (Telugu)'), findsOneWidget);
 
       // Tap swap icon on Call screen
       await tester.tap(find.byTooltip('Swap languages'));
@@ -185,8 +186,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Call screen dynamically reflects the update
-      expect(find.text('தமிழ் (Tamil)'), findsOneWidget);
-      expect(find.text('తెలుగు (Telugu)'), findsOneWidget);
+      expect(find.textContaining('தமிழ் (Tamil)'), findsOneWidget);
+      expect(find.textContaining('తెలుగు (Telugu)'), findsOneWidget);
     });
 
     testWidgets('Corrupted storage fallback: recovers gracefully to default languages',
@@ -238,7 +239,7 @@ void main() {
       expect(find.byType(WelcomeScreen), findsOneWidget);
     });
 
-    testWidgets('Telephony boundary safeguard: does not initiate fake call',
+    testWidgets('Phone input: Country code +91 and Caller ID notice are visible',
         (WidgetTester tester) async {
       final fakeRepo = FakePreferencesRepository(
         initialPreferences: const LanguagePreferences(
@@ -258,19 +259,226 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tap Call with Translation
+      // Check for +91 prefix indicator and Caller ID disclosure
+      expect(find.textContaining('+91'), findsWidgets);
+      expect(find.textContaining('Caller ID:'), findsOneWidget);
+      expect(find.textContaining('verified telephone bridge number'), findsOneWidget);
+    });
+
+    testWidgets('Phone input: Entering invalid number displays inline validation error and blocks call',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final fakeRepo = FakePreferencesRepository(
+        initialPreferences: const LanguagePreferences(
+          myLanguage: 'ta-IN',
+          otherLanguage: 'te-IN',
+          onboardingCompleted: true,
+        ),
+      );
+      final controller = PreferencesController(repository: fakeRepo);
+      await controller.load();
+
+      await tester.pumpWidget(
+        TalkBridgeApp(
+          permissionService: fakePermissionService,
+          preferencesController: controller,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Tap call with empty input
+      await tester.ensureVisible(find.text('Call with Translation'));
       await tester.tap(find.text('Call with Translation'));
       await tester.pumpAndSettle();
 
-      // Verify dialog appears stating telephony is not configured yet
+      // Verify inline error is visible and dialog did NOT open
+      expect(find.textContaining('Please enter a mobile phone number'), findsOneWidget);
+      expect(find.text('Telephony Not Configured'), findsNothing);
+
+      // 2. Enter too-short number
+      await tester.enterText(find.byType(TextField), '98765');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Call with Translation'));
+      await tester.tap(find.text('Call with Translation'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('too short'), findsOneWidget);
+      expect(find.text('Telephony Not Configured'), findsNothing);
+
+      // 3. Enter invalid starting digit
+      await tester.enterText(find.byType(TextField), '5876543210');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Call with Translation'));
+      await tester.tap(find.text('Call with Translation'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('must start with 6, 7, 8, or 9'), findsOneWidget);
+      expect(find.text('Telephony Not Configured'), findsNothing);
+    });
+
+    testWidgets('Phone input: Entering valid number shows positive confirmation and opens honest dialog on call',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final fakeRepo = FakePreferencesRepository(
+        initialPreferences: const LanguagePreferences(
+          myLanguage: 'ta-IN',
+          otherLanguage: 'te-IN',
+          onboardingCompleted: true,
+        ),
+      );
+      final controller = PreferencesController(repository: fakeRepo);
+      await controller.load();
+
+      await tester.pumpWidget(
+        TalkBridgeApp(
+          permissionService: fakePermissionService,
+          preferencesController: controller,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Enter valid Indian mobile number
+      await tester.enterText(find.byType(TextField), '9876543210');
+      await tester.pumpAndSettle();
+
+      // Positive validation feedback appears
+      expect(find.textContaining('Valid number (+91 98765 43210)'), findsOneWidget);
+
+      // Tap Call with Translation
+      await tester.ensureVisible(find.text('Call with Translation'));
+      await tester.tap(find.text('Call with Translation'));
+      await tester.pumpAndSettle();
+
+      // Verify dialog appears with validated destination
       expect(find.text('Telephony Not Configured'), findsOneWidget);
-      expect(find.textContaining('does not simulate fake telephone calls'), findsOneWidget);
+      expect(find.textContaining('Validated Destination:'), findsOneWidget);
+      expect(find.textContaining('+91 98765 43210  (+919876543210)'), findsOneWidget);
 
       // Dismiss dialog
       await tester.tap(find.text('Understood'));
       await tester.pumpAndSettle();
-
       expect(find.text('Telephony Not Configured'), findsNothing);
+    });
+
+    testWidgets('Phone input: Pasting formatted number with +91 normalizes properly',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final fakeRepo = FakePreferencesRepository(
+        initialPreferences: const LanguagePreferences(
+          myLanguage: 'ta-IN',
+          otherLanguage: 'te-IN',
+          onboardingCompleted: true,
+        ),
+      );
+      final controller = PreferencesController(repository: fakeRepo);
+      await controller.load();
+
+      await tester.pumpWidget(
+        TalkBridgeApp(
+          permissionService: fakePermissionService,
+          preferencesController: controller,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Enter formatted pasted number
+      await tester.enterText(find.byType(TextField), '+91 98765-43210');
+      await tester.pumpAndSettle();
+
+      // Positive validation feedback appears with normalized format
+      expect(find.textContaining('Valid number (+91 98765 43210)'), findsOneWidget);
+
+      // Tap clear icon to clear input
+      await tester.tap(find.byTooltip('Clear'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Valid number'), findsNothing);
+    });
+
+    testWidgets('Dialpad toggle: Tapping Dialpad expands buttons, digit presses and backspace modify text',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final fakeRepo = FakePreferencesRepository(
+        initialPreferences: const LanguagePreferences(
+          myLanguage: 'ta-IN',
+          otherLanguage: 'te-IN',
+          onboardingCompleted: true,
+        ),
+      );
+      final controller = PreferencesController(repository: fakeRepo);
+      await controller.load();
+
+      await tester.pumpWidget(
+        TalkBridgeApp(
+          permissionService: fakePermissionService,
+          preferencesController: controller,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Dialpad not initially visible
+      expect(find.byType(Dialpad), findsNothing);
+
+      // Tap toggle button
+      await tester.tap(find.text('Dialpad'));
+      await tester.pumpAndSettle();
+
+      // Dialpad is now visible
+      expect(find.byType(Dialpad), findsOneWidget);
+
+      // Tap digits 9, 8, 7
+      await tester.ensureVisible(find.widgetWithText(InkWell, '9'));
+      await tester.tap(find.widgetWithText(InkWell, '9'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.widgetWithText(InkWell, '8'));
+      await tester.tap(find.widgetWithText(InkWell, '8'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.widgetWithText(InkWell, '7'));
+      await tester.tap(find.widgetWithText(InkWell, '7'));
+      await tester.pumpAndSettle();
+
+      // Check field value
+      expect(find.text('987'), findsOneWidget);
+
+      // Tap backspace
+      await tester.ensureVisible(find.byTooltip('Backspace'));
+      await tester.tap(find.byTooltip('Backspace'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('98'), findsOneWidget);
+
+      // Toggle back to hide dialpad
+      await tester.ensureVisible(find.text('Keyboard'));
+      await tester.tap(find.text('Keyboard'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(Dialpad), findsNothing);
     });
 
     testWidgets('History screen shows honest empty state',
