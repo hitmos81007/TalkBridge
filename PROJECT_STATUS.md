@@ -1,8 +1,8 @@
 # TalkBridge Project Status
 
 **Current Date:** 2026-11-23  
-**Current Phase:** Phase 2 — App/Backend Foundation (Hours 7–18)  
-**Overall Status:** GREEN (On track — Hours 7–14 Milestones Complete)
+**Current Phase:** Phase 3 — LiveKit Android Media (Hours 19–24)  
+**Overall Status:** GREEN (On track — Hours 7–20 Milestones Complete)
 
 ---
 
@@ -11,8 +11,8 @@
 | Phase | Description | Hours | Status | Target Completion |
 |---|---|---:|---|---|
 | Phase 1 | Setup and Provider Gate | 1–6 | **COMPLETE** | Hour 6 |
-| **Phase 2** | **App/Backend Foundation** | **7–18** | **IN PROGRESS** (Hours 7–14 complete) | **Hour 18** |
-| Phase 3 | LiveKit Android Media | 19–24 | PENDING | Hour 24 |
+| **Phase 2** | **App/Backend Foundation** | **7–18** | **COMPLETE** | **Hour 18** |
+| **Phase 3** | **LiveKit Android Media** | **19–24** | **IN PROGRESS** (Hours 19–20 complete) | **Hour 24** |
 | Phase 4 | Exotel/LiveKit PSTN | 25–30 | PENDING | Hour 30 |
 | Phase 5 | Call Control & Isolated Worker | 31–42 | PENDING | Hour 42 |
 | Phase 6 | Real-Time AI Pipeline | 43–66 | PENDING | Hour 66 |
@@ -115,12 +115,40 @@
   - 20 new mobile unit and widget tests added (96 total Flutter mobile tests passing).
   - Flutter static analysis clean (`dart analyze lib test` -> 0 issues).
   - Debug APK compiled cleanly in 90.1s (`build\app\outputs\flutter-apk\app-debug.apk`).
+- [x] **Task 3.4B (Checkpoint A - Security Hardening):** Device Registration Hardening and Secure Credential Storage:
+  - Cryptographic HMAC-SHA256 device tokens (`tb_dev.<payload_b64>.<sig_b64>`) with Bearer auth dependency (`get_current_device`).
+  - Strict ownership check on `GET /v1/devices/{device_id}`: callers accessing another device receive `403 Forbidden`.
+  - Re-registration of existing `installation_id` requires valid existing Bearer token; unauthorized callers receive `403 Forbidden`.
+  - Offline registration mock strictly gated to `settings.environment == "development"`.
+  - `SecureCredentialStore` abstraction created (`FlutterSecureCredentialStore` via `flutter_secure_storage` and `FakeSecureCredentialStore`).
+  - Segregated `deviceToken` into secure storage with automated legacy plaintext token migration and scrubbing.
+  - Headless test protection: 100ms timeout fallback preventing `pumpAndSettle` hangs in widget test harnesses.
+  - 11 backend device tests passing; 99 mobile tests passing. Committed (`f143a91`) and pushed to `origin/main`.
+- [x] **Task 3.5 (Checkpoint B - Hours 17–18):** Authenticated Firebase Cloud Messaging Foundation:
+  - Firebase SDK integrated (`firebase_core: ^3.13.0`, `firebase_messaging: ^15.2.5`).
+  - Conditional Google Services Gradle plugin resolution (`if (file("google-services.json").exists())`) preventing build failures when unconfigured.
+  - Typed `IncomingCallPayload` model with structured validation.
+  - `NotificationService` contract with `FirebaseNotificationService` (graceful fallback) and `FakeNotificationService`.
+  - Backend `POST /v1/devices/{device_id}/push-token` with Bearer auth, device ownership check, SHA-256 token hashing, and Fernet AES-CBC encryption.
+  - 15 backend device & push token tests passing; 105 mobile tests passing. Committed (`f9a7215`) and pushed to `origin/main`.
+- [x] **Task 3.6 (Checkpoints C & D - Hours 19–20):** LiveKit Media Room Isolation & Client Connection Foundation:
+  - Strict two-room isolation enforced: `tb-call-{session_id}-app` vs `tb-call-{session_id}-pstn` — never mixed or bridged directly.
+  - Backend `LiveKitService` (`livekit-api`): least-privilege `AccessToken` scoped strictly to `tb-call-{session_id}-app` with 15-minute TTL, zero admin permissions.
+  - Backend `POST /v1/calls/token` endpoint with device authentication and session participant verification.
+  - Mobile `livekit_client: ^2.14.0` integrated; `LiveKitConnectionService` contract with `DefaultLiveKitConnectionService` and `FakeLiveKitConnectionService`.
+  - Connection status stream (`LiveKitConnectionStatus`), remote tracks stream (`LiveKitTrackInfo`), microphone toggle.
+  - 5 backend call tests passing (53 non-integration backend tests passing, 6 integration tests deselected).
+  - 6 mobile LiveKit tests passing (111 mobile tests passing).
+  - Clean static analysis: `dart analyze lib test` (0 issues), `ruff check .` (0 issues).
+  - Android debug APK compiled successfully in 454.9s (`build\app\outputs\flutter-apk\app-debug.apk`, 204.98 MB, App ID: `com.talkbridge.prototype`).
+  - Committed (`c6ff5a9`) and pushed to `origin/main`.
 
 ---
 
-## 3. Pending Milestones in Phase 2
+## 3. Pending Milestones in Phase 3
 
-- [ ] **Hours 17–18:** Firebase project, FCM token registration, and baseline APK verification.
+- [ ] **Hours 21–22:** Mobile WebRTC Audio Publishing and Interpretation Pipeline Bridge.
+- [ ] **Hours 23–24:** Incoming/Outgoing Room Connection & In-Call State Machine Integration.
 
 ---
 
@@ -129,13 +157,13 @@
 | Provider | Requirement | Blocker Status | Mitigation |
 |---|---|---|---|
 | **Exotel** | KYC verification, Exophone DID, SIP trunk | **Pending User Submission** (3–10 day turnaround) | Build Flutter UI, FastAPI, local DB, and WebRTC mock audio independently while waiting. |
-| **LiveKit Cloud** | Telephony/SIP enablement on project | **Pending User Account** | Self-serve; can be enabled immediately. |
+| **LiveKit Cloud** | Project URL, API Key & API Secret | **Configured / Ready for Credentials** | Backend token generator and mobile client connection service verified; ready for live cloud credentials. |
 | **Sarvam AI** | API key with Saaras v4, Mayura, Bulbul | **VERIFIED LIVE (PASS)** | Production-ready for pipeline worker integration. |
-| **Firebase** | FCM project & `google-services.json` | **Pending User Account** | Needed before Hour 17. |
+| **Firebase** | FCM project & `google-services.json` | **Configured / Ready for Credentials** | Conditional Gradle plugin & graceful service fallback in place; ready for live production `google-services.json`. |
 
 ---
 
 ## 5. Next Immediate Action
 
-Awaiting user approval to proceed to:
-- **Task 3.5: Firebase Project & FCM Token Registration (Hour 17)**
+Awaiting user review and approval to proceed to:
+- **Accelerated Sprint 3: LiveKit WebRTC Audio Publishing & In-Call State Machine Integration (Hours 21–24)**

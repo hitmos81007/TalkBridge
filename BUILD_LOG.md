@@ -478,3 +478,112 @@ This document tracks all implementation steps, test executions, commands, and op
 
 ### Next Planned Task:
 - **Task 3.5: Firebase Project & FCM Token Registration (Hour 17)**
+
+---
+
+## Task 3.4B (Checkpoint A): Device Registration Hardening and Secure Credential Storage
+
+- **Date:** 2026-11-23
+- **Status:** PASS (Bearer token authentication & cross-device 403 authorization on GET /v1/devices/{id}, re-registration ownership check, FlutterSecureStorage with in-memory test fallback, legacy token migration, 11 backend device tests passing, 99 mobile tests passing)
+- **Phase:** Phase 2 - App/Backend Foundation (Hours 7-18)
+- **Commit:** `f143a91` (`fix(security): harden device registration and credential storage`)
+
+### Changes Made:
+1. **Backend Security Infrastructure (`services/backend/app/core/security.py`):**
+   - Implemented HMAC-SHA256 device credential token generator and validator (`create_device_token`, `verify_device_token`).
+   - Token format: `tb_dev.<payload_base64>.<sig_base64>` containing `device_id`, `installation_id`, and `iat`.
+   - Implemented `get_current_device` dependency extracting and verifying Bearer authentication, enforcing 401 (`WWW-Authenticate: Bearer`) on missing/invalid tokens.
+2. **Backend API Protection (`services/backend/app/api/routes/devices.py`):**
+   - Protected `GET /v1/devices/{device_id}`: Requires valid device Bearer token. Checks device ownership and rejects mismatched callers with `403 Forbidden` (`Cannot access another device profile`).
+   - Protected `POST /v1/devices/register`: If `installation_id` already exists, requires valid Bearer token proving ownership of that installation before returning existing device credentials; unauthorized callers receive `403 Forbidden`.
+   - Offline mock registration strictly guarded to `development` mode (`settings.environment == "development"`).
+3. **Mobile Secure Storage & Legacy Migration (`apps/mobile/lib/services/`):**
+   - Created `SecureCredentialStore` abstraction with `FlutterSecureCredentialStore` (`flutter_secure_storage`) and `FakeSecureCredentialStore`.
+   - Updated `LocalDeviceIdentityRepository`: Segregated `deviceToken` from plaintext `SharedPreferencesAsync` into secure storage.
+   - Added automatic migration: reads legacy plaintext token if present, saves to secure storage, and scrubs plaintext copy immediately.
+   - Guarded headless widget tests with a 100ms platform timeout fallback to prevent `tester.pumpAndSettle()` deadlocks.
+   - Updated `HttpDeviceRegistrationService` to forward existing `Authorization: Bearer <deviceToken>` during re-registration.
+4. **Verification & Tests:**
+   - 11 backend device unit tests passing (`uv run pytest tests/test_devices.py`).
+   - 99 mobile unit and widget tests passing (`flutter test`).
+   - Static analysis: `dart analyze` (0 issues), `ruff check .` (0 issues).
+
+---
+
+## Task 3.5 (Checkpoint B): Authenticated Firebase Cloud Messaging Foundation (Hours 17–18)
+
+- **Date:** 2026-11-23
+- **Status:** PASS (Graceful unconfigured Firebase handling, push token hashing with SHA-256 and Fernet encryption, POST /v1/devices/{id}/push-token with Bearer ownership validation, typed IncomingCallPayload, 15 backend device/token tests passing, 105 mobile tests passing)
+- **Phase:** Phase 2 - App/Backend Foundation (Hours 17-18)
+- **Commit:** `f9a7215` (`feat(notifications): establish authenticated Firebase messaging foundation`)
+
+### Changes Made:
+1. **Backend Token Cryptography & Storage (`services/backend/app/`):**
+   - Added `cryptography` package to backend dependencies.
+   - Implemented Fernet symmetric token encryption in `app/core/security.py` (`encrypt_push_token`, `decrypt_push_token`) deriving key material from device secret.
+   - Added `PushTokenRegisterRequest` and `PushTokenResponse` Pydantic schemas in `app/schemas/device.py` (ensuring raw tokens are never echoed back).
+   - Implemented `POST /v1/devices/{device_id}/push-token` in `app/api/routes/devices.py`:
+     - Requires Bearer authentication and verifies caller matches `device_id` (403 on mismatch).
+     - Computes SHA-256 hash for fast database lookup and deduplication.
+     - Stores encrypted payload with AES-CBC/Fernet.
+     - Upserts into `device_push_tokens` (updating `fcm_token_hash`, `encrypted_token`, `platform`, `updated_at`).
+2. **Mobile Firebase Messaging Configuration (`apps/mobile/`):**
+   - Added `firebase_core: ^3.13.0` and `firebase_messaging: ^15.2.5` to `pubspec.yaml`.
+   - Configured `android/settings.gradle.kts` and `android/app/build.gradle.kts` with conditional plugin resolution:
+     - Applies `com.google.gms.google-services` ONLY if `google-services.json` is physically present.
+     - Gracefully prevents Gradle build failures when Firebase credentials are not yet provisioned.
+3. **Mobile Push Architecture & Payload Modeling (`apps/mobile/lib/`):**
+   - Created typed `IncomingCallPayload` model (`lib/models/incoming_call_payload.dart`):
+     - Parses `session_id`, `caller_e164`, `caller_name`, `source_language`, `target_language`, and `app_room_name`.
+     - Validates payload structure and ensures zero simulated/fake calls on malformed data.
+   - Created `NotificationService` contract (`lib/services/notification_service.dart`):
+     - `FirebaseNotificationService`: Initializes safely; if `Firebase.initializeApp()` throws or file is absent, flags `isConfigured: false` without crashing.
+     - `FakeNotificationService`: Deterministic test fake supporting programmatic incoming push simulation.
+   - Updated `DeviceRegistrationService` with `registerPushToken` API method.
+4. **Verification & Tests:**
+   - 15 backend device tests passing (44 total non-integration backend tests).
+   - 105 mobile tests passing (`flutter test`).
+   - Clean lint and static analysis across backend and mobile.
+
+---
+
+## Task 3.6 (Checkpoints C & D): LiveKit Media Room Isolation & Client Connection Foundation (Hours 19–20)
+
+- **Date:** 2026-11-23
+- **Status:** PASS (Strict two-room isolation enforced tb-call-{session_id}-app vs tb-call-{session_id}-pstn, least-privilege LiveKit token generation, POST /v1/calls/token endpoint with session authorization, LiveKitConnectionService mobile abstraction with livekit_client, 53 non-integration backend tests passing, 111 mobile tests passing)
+- **Phase:** Phase 3 - LiveKit Android Media (Hours 19-24)
+- **Commit:** `c6ff5a9` (`feat(realtime): establish LiveKit room and client foundations`)
+
+### Changes Made:
+1. **Backend Two-Room Isolation & Token Generation (`services/backend/app/`):**
+   - Added `livekit-api` dependency to backend.
+   - Created `LiveKitService` (`app/services/livekit_service.py`):
+     - Enforces strict canonical room naming: `tb-call-{session_id}-app` and `tb-call-{session_id}-pstn`.
+     - Generates least-privilege LiveKit `AccessToken` with `VideoGrants`:
+       - `room_join: True`, `room: tb-call-{session_id}-app`.
+       - `can_publish: True`, `can_subscribe: True`.
+       - `room_admin: False`, `room_create: False`, `can_publish_data: True`.
+       - Expiration: strictly limited to 15 minutes (900s).
+       - Explicitly rejects any request attempting to target `-pstn` rooms.
+2. **Backend Call Token Route (`services/backend/app/api/routes/calls.py`):**
+   - Implemented route `POST /v1/calls/token` (and `/api/v1/calls/token`):
+     - Requires Bearer device authentication.
+     - Validates `CallTokenRequest` (`session_id`).
+     - Verifies session exists and device is participant (or in-memory mock during development).
+     - Returns `CallTokenResponse` (`token`, `ws_url`, `room_name`, `expires_in`).
+   - Registered `calls.router` in `app/api/router.py`.
+3. **Mobile LiveKit Client Foundation (`apps/mobile/`):**
+   - Added `livekit_client: ^2.14.0` to `pubspec.yaml`.
+   - Created `LiveKitConnectionService` contract (`lib/services/livekit_service.dart`):
+     - Streams: `connectionStateStream` (`LiveKitConnectionStatus`), `remoteTracksStream` (`LiveKitTrackInfo`).
+     - Methods: `connect(wsUrl, token)`, `disconnect()`, `setMicrophoneEnabled(bool)`.
+     - `DefaultLiveKitConnectionService`: Implemented on top of `livekit_client.Room` with lifecycle listeners for `RoomDisconnectedEvent`, `TrackSubscribedEvent`, `TrackUnsubscribedEvent`.
+     - `FakeLiveKitConnectionService`: Deterministic test fake supporting state transitions and track simulation without native WebRTC drivers.
+4. **Verification & Tests:**
+   - 5 backend call and LiveKit token unit tests added (`tests/test_calls.py`).
+   - Total backend tests: 53 passing non-integration tests (6 live PostgreSQL integration tests deselected).
+   - 6 mobile LiveKit tests added (`test/services/livekit_service_test.dart`).
+   - Total mobile tests: 111 passing unit and widget tests (`flutter test`).
+   - Static analysis: `dart analyze lib test` (0 issues), `ruff check .` (0 issues).
+
+---
