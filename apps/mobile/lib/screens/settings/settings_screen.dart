@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../app/app_theme.dart';
 import '../../services/permission_service.dart';
+import '../../widgets/preferences_scope.dart';
 
 /// Settings screen for configuring languages, inspecting permissions,
 /// and reviewing privacy disclosures.
@@ -84,6 +85,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final prefs = PreferencesScope.of(context);
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Settings'),
@@ -121,9 +124,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             color: AppColors.raisedSurface,
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: const Text(
-                            'தமிழ் (Tamil)',
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary),
+                          child: Text(
+                            prefs.myLanguageInfo.displayName,
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary),
                           ),
                         ),
                       ],
@@ -142,12 +145,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             color: AppColors.raisedSurface,
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: const Text(
-                            'తెలుగు (Telugu)',
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.translationActive),
+                          child: Text(
+                            prefs.otherLanguageInfo.displayName,
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.translationActive),
                           ),
                         ),
                       ],
+                    ),
+                    const Divider(height: 24),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () => prefs.swapLanguages(),
+                        icon: const Icon(Icons.swap_vert, size: 18),
+                        label: const Text('Swap Languages'),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: AppColors.border),
+                          foregroundColor: AppColors.translationActive,
+                        ),
+                      ),
                     ),
                   ],
                 ),

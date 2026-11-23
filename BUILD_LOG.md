@@ -263,3 +263,44 @@ This document tracks all implementation steps, test executions, commands, and op
 
 ### Next Planned Task:
 - **Task 3.1: Onboarding Flow, Language-Pair Selector & Validation (Hour 13)**
+
+---
+
+## Task 3.1: Android Onboarding, Language-Pair Selection and Persistent Preferences (Hour 13)
+
+- **Date:** 2026-11-23
+- **Status:** PASS (Onboarding flow, persistent local preferences via shared_preferences, dynamic reactive state sync across Call and Settings, 34 automated tests passing, debug APK compiled cleanly)
+- **Phase:** Phase 2 - App/Backend Foundation (Hours 7-18)
+
+### Changes Made:
+1. **Dependencies (`apps/mobile/pubspec.yaml`):**
+   - Added `shared_preferences: ^2.5.3` (resolved `shared_preferences: 2.5.6` with `shared_preferences_android: 2.5.5`).
+2. **Language Preferences Model (`apps/mobile/lib/models/language_preferences.dart`):**
+   - Created `LanguageInfo` metadata for Tamil (`ta-IN`, `தமிழ்`, `TA`) and Telugu (`te-IN`, `తెలుగు`, `TE`).
+   - Implemented `LanguagePreferences` data model enforcing `myLanguage != otherLanguage` and valid v1 language code restrictions.
+   - Built safe serialization `toJson()` and deserialization `fromJson()` with graceful fallback recovery to default Tamil $\leftrightarrow$ Telugu pair on malformed or corrupted storage.
+3. **Storage & Abstraction Layer (`apps/mobile/lib/services/`):**
+   - Defined `PreferencesRepository` interface.
+   - Implemented `LocalPreferencesRepository` using `SharedPreferencesAsync` with versioned key `talkbridge_preferences_v1`.
+   - Implemented `FakePreferencesRepository` for fast, deterministic unit and widget testing with simulated failure/corruption toggles.
+4. **State Management & Propagation (`apps/mobile/lib/controllers/`, `apps/mobile/lib/widgets/`):**
+   - Implemented `PreferencesController` (`ChangeNotifier`) managing loading, saving, swapping, and onboarding completion.
+   - Implemented `PreferencesScope` (`InheritedNotifier<PreferencesController>`) providing reactive, zero-boilerplate state access across the entire widget hierarchy.
+5. **Onboarding UI (`apps/mobile/lib/screens/onboarding/welcome_screen.dart`):**
+   - Built first-run `WelcomeScreen` featuring TalkBridge branding, tagline, language configuration card, native script option chips (`தமிழ்` / `తెలుగు`), interactive "Swap Languages" button, and "Get Started" action.
+   - Strictly enforced boundary condition: zero premature permission requests during onboarding.
+6. **Navigation & Screen Integration:**
+   - Updated `apps/mobile/lib/app/talkbridge_app.dart`: Configured `_AppStartupGate` routing first-run users (`onboardingCompleted == false`) to `WelcomeScreen` and subsequent launches directly to `MainNavigationShell`. Added loading spinner and recoverable error screen with a "Retry" button.
+   - Updated `apps/mobile/lib/screens/call/call_home_screen.dart`: Replaced hardcoded language strings with dynamic reactive values from `PreferencesScope`; made the swap icon interactive so tapping swaps languages in real-time.
+   - Updated `apps/mobile/lib/screens/settings/settings_screen.dart`: Replaced hardcoded strings with dynamic reactive values and added a full-width "Swap Languages" button. Swapping in Settings immediately reflects on the Call screen.
+7. **Automated Testing Suite (`apps/mobile/test/`):**
+   - `test/models/language_preferences_test.dart`: 10 unit tests covering defaults, `swap()`, `copyWith()` validation, invalid codes, identical language rejection, JSON round-trip, corrupted/null/invalid fallback recovery, and equality/hashCode.
+   - `test/services/preferences_repository_test.dart`: 11 unit tests covering repository load/save/clear, simulated storage failure, corrupted data recovery, controller state transitions, reactive notifications, and reset.
+   - `test/widget_test.dart`: 8 widget tests covering first launch onboarding presentation, language swapping and "Get Started" completion, subsequent launch bypass, dynamic synchronization between Call and Settings tabs, storage corruption fallback, error retry recovery, telephony safeguard ("Telephony Not Configured" dialog), and History empty state.
+   - Total test suite: 34 tests passing (`flutter test` -> PASS).
+8. **Static Analysis & Build Verification:**
+   - `dart analyze lib test`: `No issues found!` (0 errors, 0 warnings, 0 lints).
+   - `flutter build apk --debug`: Compiled `build\app\outputs\flutter-apk\app-debug.apk` cleanly (Application ID: `com.talkbridge.prototype`).
+
+### Next Planned Task:
+- **Task 3.2: Dialpad / Phone Number Input Validation (Hour 14)**

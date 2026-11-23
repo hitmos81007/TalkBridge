@@ -1,26 +1,143 @@
 import 'package:flutter/material.dart';
 import 'app_theme.dart';
+import '../controllers/preferences_controller.dart';
 import '../screens/call/call_home_screen.dart';
 import '../screens/history/history_screen.dart';
+import '../screens/onboarding/welcome_screen.dart';
 import '../screens/settings/settings_screen.dart';
+import '../services/local_preferences_repository.dart';
 import '../services/permission_service.dart';
+import '../widgets/preferences_scope.dart';
 
 /// Root application widget for TalkBridge.
-class TalkBridgeApp extends StatelessWidget {
+class TalkBridgeApp extends StatefulWidget {
   final PermissionService permissionService;
+  final PreferencesController? preferencesController;
 
   const TalkBridgeApp({
     super.key,
     this.permissionService = const DevicePermissionService(),
+    this.preferencesController,
+  });
+
+  @override
+  State<TalkBridgeApp> createState() => _TalkBridgeAppState();
+}
+
+class _TalkBridgeAppState extends State<TalkBridgeApp> {
+  late final PreferencesController _controller;
+  late final bool _internalController;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.preferencesController != null) {
+      _controller = widget.preferencesController!;
+      _internalController = false;
+    } else {
+      _controller = PreferencesController(
+        repository: LocalPreferencesRepository(),
+      );
+      _internalController = true;
+      _controller.load();
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_internalController) {
+      _controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PreferencesScope(
+      controller: _controller,
+      child: MaterialApp(
+        title: 'TalkBridge',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.darkTheme,
+        home: _AppStartupGate(
+          controller: _controller,
+          permissionService: widget.permissionService,
+        ),
+      ),
+    );
+  }
+}
+
+/// Startup gate that checks onboarding status and manages loading/error states.
+class _AppStartupGate extends StatelessWidget {
+  final PreferencesController controller;
+  final PermissionService permissionService;
+
+  const _AppStartupGate({
+    required this.controller,
+    required this.permissionService,
   });
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'TalkBridge',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.darkTheme,
-      home: MainNavigationShell(permissionService: permissionService),
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        if (controller.isLoading) {
+          return const Scaffold(
+            body: Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.translate, size: 48, color: AppColors.primary),
+                  SizedBox(height: 24),
+                  CircularProgressIndicator(color: AppColors.primary),
+                  SizedBox(height: 16),
+                  Text(
+                    'Loading preferences...',
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 14),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        if (controller.hasError) {
+          return Scaffold(
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.error_outline, size: 48, color: AppColors.danger),
+                    const SizedBox(height: 16),
+                    Text(
+                      controller.errorMessage ?? 'An error occurred loading preferences.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AppColors.textPrimary, fontSize: 16),
+                    ),
+                    const SizedBox(height: 24),
+                    ElevatedButton(
+                      onPressed: () => controller.load(),
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+
+        // First launch: show Onboarding Welcome Screen
+        if (!controller.onboardingCompleted) {
+          return const WelcomeScreen();
+        }
+
+        // Subsequent launch: bypass onboarding directly to main navigation
+        return MainNavigationShell(permissionService: permissionService);
+      },
     );
   }
 }

@@ -1,8 +1,8 @@
 # TalkBridge Project Status
 
-**Current Date:** 2026-11-22  
+**Current Date:** 2026-11-23  
 **Current Phase:** Phase 2 — App/Backend Foundation (Hours 7–18)  
-**Overall Status:** GREEN (On track — Hours 7, 8, and 9 Milestones Complete)
+**Overall Status:** GREEN (On track — Hours 7–13 Milestones Complete)
 
 ---
 
@@ -11,7 +11,7 @@
 | Phase | Description | Hours | Status | Target Completion |
 |---|---|---:|---|---|
 | Phase 1 | Setup and Provider Gate | 1–6 | **COMPLETE** | Hour 6 |
-| **Phase 2** | **App/Backend Foundation** | **7–18** | **IN PROGRESS** (Hours 7–9 complete) | **Hour 18** |
+| **Phase 2** | **App/Backend Foundation** | **7–18** | **IN PROGRESS** (Hours 7–13 complete) | **Hour 18** |
 | Phase 3 | LiveKit Android Media | 19–24 | PENDING | Hour 24 |
 | Phase 4 | Exotel/LiveKit PSTN | 25–30 | PENDING | Hour 30 |
 | Phase 5 | Call Control & Isolated Worker | 31–42 | PENDING | Hour 42 |
@@ -71,12 +71,23 @@
   - Full test suite: 39 tests passing with 0 warnings (33 credential-independent unit tests, 6 live PostgreSQL integration tests).
   - Created GitHub Actions workflow `.github/workflows/backend-ci.yml`.
   - Comprehensive local development instructions added to `services/backend/README.md`.
+- [x] **Task 3.1 (Hour 13):** Android Onboarding, Language-Pair Selection and Persistent Preferences:
+  - Added `shared_preferences: ^2.5.3` and built typed model `LanguagePreferences` (Tamil `ta-IN` ↔ Telugu `te-IN`).
+  - Implemented `LocalPreferencesRepository` with non-blocking async IO and fallback recovery.
+  - Built `PreferencesController` and `PreferencesScope` for reactive state sync across Call and Settings screens.
+  - Implemented `WelcomeScreen` first-run onboarding with native language chips (`தமிழ்` / `తెలుగు`) and language swap.
+  - Implemented first-launch vs. subsequent launch gate in `TalkBridgeApp` with loading spinner and error retry recovery.
+  - Synchronized language selection across `CallHomeScreen` and `SettingsScreen` with interactive swap actions.
+  - Verified telephony boundary: zero fake calls, zero premature permission requests.
+  - 34 automated unit and widget tests passing cleanly (`flutter test`).
+  - Static analysis clean: `dart analyze lib test` (0 errors, 0 warnings, 0 lints).
+  - Compiled Android debug APK cleanly: `build\app\outputs\flutter-apk\app-debug.apk` (Application ID: `com.talkbridge.prototype`).
 
 ---
 
 ## 3. Pending Milestones in Phase 2
 
-- [ ] **Hours 13–18:** Onboarding flow, call dialer validation, active call screen mock, device credentials, and Firebase setup.
+- [ ] **Hours 14–18:** Call dialer validation, active call screen mock, device credentials, and Firebase setup.
 
 ---
 
@@ -94,4 +105,4 @@
 ## 5. Next Immediate Action
 
 Awaiting user approval to proceed to:
-- **Task 2.3: FastAPI Backend Foundation & Health Endpoint (Hour 10)**
+- **Task 3.2: Dialpad / Phone Number Input Validation (Hour 14)**

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../app/app_theme.dart';
+import '../../widgets/preferences_scope.dart';
 
 /// Call Home Screen for initiating translated phone calls.
 /// Follows Document 03 (App Flow) & Document 04 (Design Brief).
@@ -53,6 +54,8 @@ class _CallHomeScreenState extends State<CallHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final prefs = PreferencesScope.of(context);
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('TalkBridge'),
@@ -110,9 +113,9 @@ class _CallHomeScreenState extends State<CallHomeScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                const Text(
-                                  'தமிழ் (Tamil)',
-                                  style: TextStyle(
+                                Text(
+                                  prefs.myLanguageInfo.displayName,
+                                  style: const TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.textPrimary,
@@ -123,16 +126,23 @@ class _CallHomeScreenState extends State<CallHomeScreen> {
                           ],
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: AppColors.raisedSurface,
+                      Tooltip(
+                        message: 'Swap languages',
+                        child: InkWell(
+                          onTap: () => prefs.swapLanguages(),
                           borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(
-                          Icons.swap_horiz,
-                          color: AppColors.translationActive,
-                          size: 20,
+                          child: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: AppColors.raisedSurface,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.swap_horiz,
+                              color: AppColors.translationActive,
+                              size: 20,
+                            ),
+                          ),
                         ),
                       ),
                       Expanded(
@@ -147,9 +157,9 @@ class _CallHomeScreenState extends State<CallHomeScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.end,
                               children: [
-                                const Text(
-                                  'తెలుగు (Telugu)',
-                                  style: TextStyle(
+                                Text(
+                                  prefs.otherLanguageInfo.displayName,
+                                  style: const TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.textPrimary,
