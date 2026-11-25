@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from app.api.routes import calls, devices, health
+from app.api.routes import calls, devices, health, webhooks
 
 api_router = APIRouter()
 
@@ -10,3 +10,4 @@ api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(devices.router)
 api_router.include_router(calls.router)
+api_router.include_router(webhooks.router)
