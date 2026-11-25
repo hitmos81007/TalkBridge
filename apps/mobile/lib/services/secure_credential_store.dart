@@ -19,57 +19,28 @@ abstract class SecureCredentialStore {
 
 /// Production implementation backed by [FlutterSecureStorage].
 /// Uses Android KeyStore with resetOnError enabled.
-/// Includes protective timeouts to prevent hanging in headless unit/widget test environments.
+/// Operates directly against native secure storage with zero in-memory fallbacks.
 class FlutterSecureCredentialStore implements SecureCredentialStore {
   final FlutterSecureStorage _storage;
 
-  FlutterSecureCredentialStore({FlutterSecureStorage? storage})
+  const FlutterSecureCredentialStore({FlutterSecureStorage? storage})
       : _storage = storage ??
             const FlutterSecureStorage(
               aOptions: AndroidOptions(resetOnError: true),
             );
 
   @override
-  Future<String?> read(String key) async {
-    try {
-      return await _storage.read(key: key).timeout(
-            const Duration(milliseconds: 100),
-            onTimeout: () => null,
-          );
-    } catch (_) {
-      return null;
-    }
-  }
+  Future<String?> read(String key) => _storage.read(key: key);
 
   @override
-  Future<void> write(String key, String value) async {
-    try {
-      await _storage.write(key: key, value: value).timeout(
-            const Duration(milliseconds: 100),
-            onTimeout: () => null,
-          );
-    } catch (_) {}
-  }
+  Future<void> write(String key, String value) =>
+      _storage.write(key: key, value: value);
 
   @override
-  Future<void> delete(String key) async {
-    try {
-      await _storage.delete(key: key).timeout(
-            const Duration(milliseconds: 100),
-            onTimeout: () => null,
-          );
-    } catch (_) {}
-  }
+  Future<void> delete(String key) => _storage.delete(key: key);
 
   @override
-  Future<void> deleteAll() async {
-    try {
-      await _storage.deleteAll().timeout(
-            const Duration(milliseconds: 100),
-            onTimeout: () => null,
-          );
-    } catch (_) {}
-  }
+  Future<void> deleteAll() => _storage.deleteAll();
 }
 
 /// In-memory test fake for unit and widget testing.

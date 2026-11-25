@@ -10,6 +10,7 @@ import '../services/device_identity_repository.dart';
 import '../services/device_registration_service.dart';
 import '../services/local_preferences_repository.dart';
 import '../services/permission_service.dart';
+import '../services/secure_credential_store.dart';
 import '../widgets/device_scope.dart';
 import '../widgets/preferences_scope.dart';
 
@@ -18,12 +19,14 @@ class TalkBridgeApp extends StatefulWidget {
   final PermissionService permissionService;
   final PreferencesController? preferencesController;
   final DeviceController? deviceController;
+  final SecureCredentialStore? secureCredentialStore;
 
   const TalkBridgeApp({
     super.key,
     this.permissionService = const DevicePermissionService(),
     this.preferencesController,
     this.deviceController,
+    this.secureCredentialStore,
   });
 
   @override
@@ -55,7 +58,9 @@ class _TalkBridgeAppState extends State<TalkBridgeApp> {
       _internalDeviceController = false;
     } else {
       _deviceController = DeviceController(
-        repository: LocalDeviceIdentityRepository(),
+        repository: LocalDeviceIdentityRepository(
+          secureStore: widget.secureCredentialStore,
+        ),
         registrationService: HttpDeviceRegistrationService(),
       );
       _internalDeviceController = true;

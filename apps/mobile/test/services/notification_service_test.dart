@@ -100,5 +100,27 @@ void main() {
       );
       expect(result, isTrue);
     });
+
+    test('IncomingCallPayload rejects payloads containing forbidden sensitive fields', () {
+      final sensitiveData = {
+        'call_session_id': 'sess-fcm-999',
+        'caller_e164': '+918047369999',
+        'transcript': 'Hello this is private conversation audio',
+      };
+      expect(
+        () => IncomingCallPayload.fromMap(sensitiveData),
+        throwsArgumentError,
+      );
+
+      final tokenData = {
+        'call_session_id': 'sess-fcm-999',
+        'caller_e164': '+918047369999',
+        'auth_token': 'secret_credentials',
+      };
+      expect(
+        () => IncomingCallPayload.fromMap(tokenData),
+        throwsArgumentError,
+      );
+    });
   });
 }

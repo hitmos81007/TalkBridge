@@ -1,21 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:talkbridge/app/talkbridge_app.dart';
+import 'package:talkbridge/controllers/device_controller.dart';
 import 'package:talkbridge/controllers/preferences_controller.dart';
 import 'package:talkbridge/models/language_preferences.dart';
 import 'package:talkbridge/screens/onboarding/welcome_screen.dart';
+import 'package:talkbridge/services/device_identity_repository.dart';
+import 'package:talkbridge/services/device_registration_service.dart';
 import 'package:talkbridge/services/fake_preferences_repository.dart';
 import 'package:talkbridge/services/permission_service.dart';
+import 'package:talkbridge/services/secure_credential_store.dart';
 import 'package:talkbridge/widgets/dialpad.dart';
 
 void main() {
   group('TalkBridge App Shell, Onboarding & Call Dialpad Tests (Hours 13-14)', () {
     late FakePermissionService fakePermissionService;
+    late DeviceController fakeDeviceController;
 
     setUp(() {
       fakePermissionService = FakePermissionService(
         microphoneStatus: AppPermissionStatus.denied,
         notificationStatus: AppPermissionStatus.granted,
+      );
+      fakeDeviceController = DeviceController(
+        repository: LocalDeviceIdentityRepository(
+          secureStore: FakeSecureCredentialStore(),
+        ),
+        registrationService: FakeDeviceRegistrationService(),
       );
     });
 
@@ -35,6 +46,7 @@ void main() {
         TalkBridgeApp(
           permissionService: fakePermissionService,
           preferencesController: controller,
+          deviceController: fakeDeviceController,
         ),
       );
       await tester.pumpAndSettle();
@@ -71,6 +83,7 @@ void main() {
         TalkBridgeApp(
           permissionService: fakePermissionService,
           preferencesController: controller,
+          deviceController: fakeDeviceController,
         ),
       );
       await tester.pumpAndSettle();
@@ -117,6 +130,7 @@ void main() {
         TalkBridgeApp(
           permissionService: fakePermissionService,
           preferencesController: controller,
+          deviceController: fakeDeviceController,
         ),
       );
       await tester.pumpAndSettle();
@@ -149,6 +163,7 @@ void main() {
         TalkBridgeApp(
           permissionService: fakePermissionService,
           preferencesController: controller,
+          deviceController: fakeDeviceController,
         ),
       );
       await tester.pumpAndSettle();
@@ -202,6 +217,7 @@ void main() {
         TalkBridgeApp(
           permissionService: fakePermissionService,
           preferencesController: controller,
+          deviceController: fakeDeviceController,
         ),
       );
       await tester.pumpAndSettle();
@@ -222,6 +238,7 @@ void main() {
         TalkBridgeApp(
           permissionService: fakePermissionService,
           preferencesController: controller,
+          deviceController: fakeDeviceController,
         ),
       );
       await tester.pumpAndSettle();
@@ -255,6 +272,7 @@ void main() {
         TalkBridgeApp(
           permissionService: fakePermissionService,
           preferencesController: controller,
+          deviceController: fakeDeviceController,
         ),
       );
       await tester.pumpAndSettle();
@@ -288,6 +306,7 @@ void main() {
         TalkBridgeApp(
           permissionService: fakePermissionService,
           preferencesController: controller,
+          deviceController: fakeDeviceController,
         ),
       );
       await tester.pumpAndSettle();
@@ -345,6 +364,7 @@ void main() {
         TalkBridgeApp(
           permissionService: fakePermissionService,
           preferencesController: controller,
+          deviceController: fakeDeviceController,
         ),
       );
       await tester.pumpAndSettle();
@@ -395,6 +415,7 @@ void main() {
         TalkBridgeApp(
           permissionService: fakePermissionService,
           preferencesController: controller,
+          deviceController: fakeDeviceController,
         ),
       );
       await tester.pumpAndSettle();
@@ -436,6 +457,7 @@ void main() {
         TalkBridgeApp(
           permissionService: fakePermissionService,
           preferencesController: controller,
+          deviceController: fakeDeviceController,
         ),
       );
       await tester.pumpAndSettle();
@@ -497,6 +519,7 @@ void main() {
         TalkBridgeApp(
           permissionService: fakePermissionService,
           preferencesController: controller,
+          deviceController: fakeDeviceController,
         ),
       );
       await tester.pumpAndSettle();

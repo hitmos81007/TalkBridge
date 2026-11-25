@@ -19,7 +19,33 @@ class IncomingCallPayload {
     required this.timestamp,
   });
 
+  /// Forbidden keys that must never be transmitted in push notification signaling metadata.
+  static const Set<String> forbiddenKeys = {
+    'transcript',
+    'caption',
+    'audio',
+    'text',
+    'body',
+    'token',
+    'device_token',
+    'auth_token',
+    'secret',
+    'password',
+  };
+
+  /// Checks whether a push payload contains sensitive or forbidden keys.
+  static bool containsSensitiveData(Map<String, dynamic> map) {
+    return map.keys.any((k) => forbiddenKeys.contains(k.toLowerCase()));
+  }
+
   factory IncomingCallPayload.fromMap(Map<String, dynamic> map) {
+    // Defense-in-depth: Never parse payloads that attempt to leak conversation text or credentials via push
+    if (containsSensitiveData(map)) {
+      throw ArgumentError(
+        'Push notification payload contains forbidden sensitive fields (transcripts or credentials)',
+      );
+    }
+
     return IncomingCallPayload(
       callSessionId: map['call_session_id'] as String? ??
           map['callSessionId'] as String? ??

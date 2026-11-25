@@ -26,14 +26,13 @@ class LocalDeviceIdentityRepository implements DeviceIdentityRepository {
 
   final SharedPreferencesAsync? _asyncPrefs;
   final SecureCredentialStore _secureStore;
-  final Map<String, String> _memorySecureFallback = {};
   DeviceIdentity? _fallbackMemoryIdentity;
 
   LocalDeviceIdentityRepository({
     SharedPreferencesAsync? prefs,
     SecureCredentialStore? secureStore,
   })  : _asyncPrefs = prefs,
-        _secureStore = secureStore ?? FlutterSecureCredentialStore();
+        _secureStore = secureStore ?? const FlutterSecureCredentialStore();
 
   SharedPreferencesAsync? _getPrefs() {
     try {
@@ -50,7 +49,6 @@ class LocalDeviceIdentityRepository implements DeviceIdentityRepository {
     try {
       secureToken = await _secureStore.read(deviceTokenSecretKey);
     } catch (_) {}
-    secureToken ??= _memorySecureFallback[deviceTokenSecretKey];
 
     if (p != null) {
       try {
@@ -64,7 +62,6 @@ class LocalDeviceIdentityRepository implements DeviceIdentityRepository {
           if (legacyToken != null && legacyToken.isNotEmpty) {
             if (secureToken == null || secureToken.isEmpty) {
               secureToken = legacyToken;
-              _memorySecureFallback[deviceTokenSecretKey] = legacyToken;
               await _secureStore.write(deviceTokenSecretKey, legacyToken);
             }
             map.remove('device_token');
@@ -103,10 +100,9 @@ class LocalDeviceIdentityRepository implements DeviceIdentityRepository {
 
     // Securely persist device bearer credential
     if (identity.deviceToken != null && identity.deviceToken!.isNotEmpty) {
-      _memorySecureFallback[deviceTokenSecretKey] = identity.deviceToken!;
-      try {
-        await _secureStore.write(deviceTokenSecretKey, identity.deviceToken!);
-      } catch (_) {}
+      await _secureStore.write(deviceTokenSecretKey, identity.deviceToken!);
+    } else {
+      await _secureStore.delete(deviceTokenSecretKey);
     }
 
     // Persist non-sensitive metadata in SharedPreferences without plaintext token
@@ -124,7 +120,6 @@ class LocalDeviceIdentityRepository implements DeviceIdentityRepository {
   @override
   Future<void> clearIdentity() async {
     _fallbackMemoryIdentity = null;
-    _memorySecureFallback.remove(deviceTokenSecretKey);
     try {
       await _secureStore.delete(deviceTokenSecretKey);
     } catch (_) {}

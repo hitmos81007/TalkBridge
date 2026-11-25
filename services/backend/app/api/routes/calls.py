@@ -21,6 +21,15 @@ logger = logging.getLogger("talkbridge.calls")
 router = APIRouter(prefix="/calls", tags=["Calls"])
 
 
+# In-memory session store for development when DB is unconfigured
+_dev_sessions: dict[str, CallSession] = {}
+
+
+def register_dev_call_session(session: CallSession) -> None:
+    """Helper for testing or development when database is unconfigured."""
+    _dev_sessions[str(session.id)] = session
+
+
 @router.post(
     "/token",
     response_model=CallTokenResponse,
@@ -36,30 +45,42 @@ def get_call_room_token(
 ) -> CallTokenResponse:
     """
     Issues a LiveKit room token for the caller.
-    - Strictly checks that the requested call_session_id belongs to current_device.id.
+    - Strictly checks that the requested call_session_id exists (404 if not found).
+    - Strictly checks that the requested call_session_id belongs to current_device.id (403 if cross-device).
+    - Checks that the session has not already terminated (410 Gone).
     - Strictly scopes the token to the isolated App room (tb-call-{session_id}-app).
     - Never issues credentials for the PSTN room or administrative functions.
     """
-    session_id = payload.call_session_id
+    session_id_str = str(payload.call_session_id)
+    session: CallSession | None = None
 
-    # Verify session ownership if database is active
+    # Verify session existence and ownership
     if db is not None:
-        stmt = select(CallSession).where(CallSession.id == session_id)
+        stmt = select(CallSession).where(CallSession.id == payload.call_session_id)
         session = db.scalars(stmt).first()
-        if session:
-            if session.device_id != current_device.id:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Access denied: Cannot access token for a call belonging to another device",
-                )
-        else:
-            # Session not found in database
-            if settings.is_production:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail=f"Call session '{session_id}' not found",
-                )
-            logger.info("Call session %s not found in DB; allowing development mock access", session_id)
+
+    # In development mode, check dev session store if not found in db
+    if session is None and settings.ENVIRONMENT == "development":
+        session = _dev_sessions.get(session_id_str)
+
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Call session '{session_id_str}' not found",
+        )
+
+    if str(session.device_id) != str(current_device.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: Cannot access token for a call belonging to another device",
+        )
+
+    # Check terminal state
+    if session.status in ("ended", "failed", "cancelled", "completed"):
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail=f"Call session '{session_id_str}' has already terminated ({session.status})",
+        )
 
     # Resolve LiveKit credentials
     livekit_url = settings.LIVEKIT_URL or "wss://livekit.talkbridge.internal"
@@ -80,7 +101,7 @@ def get_call_room_token(
         room_name, token = generate_app_room_token(
             api_key=api_key,
             api_secret=api_secret,
-            session_id=session_id,
+            session_id=payload.call_session_id,
             device_id=current_device.id,
             display_name=current_device.display_name,
         )

@@ -9,6 +9,7 @@ import uuid
 import jwt
 from fastapi.testclient import TestClient
 
+from app.api.routes.calls import register_dev_call_session
 from app.models.call import CallSession
 from app.services.livekit_service import (
     generate_app_room_token,
@@ -70,13 +71,30 @@ def test_generate_app_room_token_grants():
 
 
 def test_get_call_room_token_endpoint_success(client: TestClient):
-    """Test authenticated device requesting a LiveKit room token."""
+    """Test authenticated device requesting a LiveKit room token for an owned session."""
     # 1. Register device
     install_id = f"test-inst-{uuid.uuid4()}"
     reg_res = client.post("/v1/devices/register", json={"installation_id": install_id, "display_name": "Call Tester"})
     assert reg_res.status_code == 200
     token = reg_res.json()["device_token"]
+    device_id = uuid.UUID(reg_res.json()["id"])
     session_id = uuid.uuid4()
+
+    # Register an active session owned by this device
+    active_session = CallSession(
+        id=session_id,
+        device_id=device_id,
+        direction="outgoing",
+        caller_e164="+918047369999",
+        callee_e164="+919876543210",
+        status="connecting",
+        mode="passthrough",
+        my_language="ta-IN",
+        other_language="te-IN",
+        app_room_name=f"tb-call-{session_id}-app",
+        pstn_room_name=f"tb-call-{session_id}-pstn",
+    )
+    register_dev_call_session(active_session)
 
     # 2. Request room token
     res = client.post(
@@ -91,6 +109,58 @@ def test_get_call_room_token_endpoint_success(client: TestClient):
     assert data["expires_in"] == 900
     assert "token" in data
     assert len(data["token"]) > 20
+
+
+def test_get_call_room_token_nonexistent_session_fails_404(client: TestClient):
+    """Test that requesting a call room token for a nonexistent session returns 404."""
+    # 1. Register device
+    reg_res = client.post("/v1/devices/register", json={"installation_id": f"test-inst-{uuid.uuid4()}"})
+    assert reg_res.status_code == 200
+    token = reg_res.json()["device_token"]
+
+    nonexistent_session_id = uuid.uuid4()
+    res = client.post(
+        "/v1/calls/token",
+        json={"call_session_id": str(nonexistent_session_id)},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert res.status_code == 404
+    msg = res.json().get("detail") or res.json().get("error", {}).get("message", "")
+    assert "not found" in msg.lower()
+
+
+def test_get_call_room_token_terminated_session_fails_410(client: TestClient):
+    """Test that requesting a call room token for an already ended call session returns 410 Gone."""
+    # 1. Register device
+    reg_res = client.post("/v1/devices/register", json={"installation_id": f"test-inst-{uuid.uuid4()}"})
+    assert reg_res.status_code == 200
+    token = reg_res.json()["device_token"]
+    device_id = uuid.UUID(reg_res.json()["id"])
+    ended_session_id = uuid.uuid4()
+
+    ended_session = CallSession(
+        id=ended_session_id,
+        device_id=device_id,
+        direction="outgoing",
+        caller_e164="+918047369999",
+        callee_e164="+919876543210",
+        status="ended",
+        mode="passthrough",
+        my_language="ta-IN",
+        other_language="te-IN",
+        app_room_name=f"tb-call-{ended_session_id}-app",
+        pstn_room_name=f"tb-call-{ended_session_id}-pstn",
+    )
+    register_dev_call_session(ended_session)
+
+    res = client.post(
+        "/v1/calls/token",
+        json={"call_session_id": str(ended_session_id)},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert res.status_code == 410
+    msg = res.json().get("detail") or res.json().get("error", {}).get("message", "")
+    assert "terminated" in msg.lower()
 
 
 def test_get_call_room_token_unauthenticated_fails_401(client: TestClient):
@@ -121,29 +191,31 @@ def test_get_call_room_token_cross_device_fails_403(client: TestClient):
     db_gen = client.app.dependency_overrides.get(get_db, get_db)()
     db = next(db_gen) if db_gen else None
 
+    sess_id = uuid.uuid4()
+    call_sess = CallSession(
+        id=sess_id,
+        device_id=id_a,
+        direction="outgoing",
+        caller_e164="+918047369999",
+        callee_e164="+919876543210",
+        status="created",
+        mode="passthrough",
+        my_language="ta-IN",
+        other_language="te-IN",
+        app_room_name=f"tb-{sess_id}-app",
+        pstn_room_name=f"tb-{sess_id}-pstn",
+    )
+    register_dev_call_session(call_sess)
+
     if db is not None:
-        sess_id = uuid.uuid4()
-        call_sess = CallSession(
-            id=sess_id,
-            device_id=id_a,
-            direction="outgoing",
-            caller_e164="+918047369999",
-            callee_e164="+919876543210",
-            status="created",
-            mode="passthrough",
-            my_language="ta-IN",
-            other_language="te-IN",
-            app_room_name=f"tb-{sess_id}-app",
-            pstn_room_name=f"tb-{sess_id}-pstn",
-        )
         db.add(call_sess)
         db.commit()
         db.refresh(call_sess)
 
-        # Device B attempts to get token for Device A's call
-        res_cross = client.post(
-            "/v1/calls/token",
-            json={"call_session_id": str(call_sess.id)},
-            headers={"Authorization": f"Bearer {token_b}"},
-        )
-        assert res_cross.status_code == 403
+    # Device B attempts to get token for Device A's call
+    res_cross = client.post(
+        "/v1/calls/token",
+        json={"call_session_id": str(call_sess.id)},
+        headers={"Authorization": f"Bearer {token_b}"},
+    )
+    assert res_cross.status_code == 403

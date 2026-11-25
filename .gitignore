@@ -53,6 +53,7 @@ private/
 *serviceAccountKey*.json
 *firebase-adminsdk*.json
 fcm-*.json
+google-services.json
 google-services.json.secret
 
 # Temporary Audio Buffers & Recordings (Strict Privacy - No Media Retention)
