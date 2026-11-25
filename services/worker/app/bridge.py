@@ -105,7 +105,7 @@ class LiveKitRoomEndpoint(RoomEndpoint):
         self._num_channels = num_channels
         self._room = rtc.Room()
         self._audio_source: rtc.AudioSource | None = None
-        self._stream_tasks: list[asyncio.Task[None]] = []
+        self._stream_tasks: set[asyncio.Task[None]] = set()
         self._connected = False
 
     @property
@@ -146,7 +146,8 @@ class LiveKitRoomEndpoint(RoomEndpoint):
                 is_audio=True,
             )
             task = loop.create_task(self._consume_audio_track(track, meta, on_audio_frame))
-            self._stream_tasks.append(task)
+            self._stream_tasks.add(task)
+            task.add_done_callback(self._stream_tasks.discard)
 
         @self._room.on("disconnected")
         def _on_disconnected(*_args: object) -> None:
@@ -200,14 +201,18 @@ class LiveKitRoomEndpoint(RoomEndpoint):
 
     async def disconnect(self) -> None:
         self._connected = False
-        for task in self._stream_tasks:
+        tasks = list(self._stream_tasks)
+        for task in tasks:
             task.cancel()
-        for task in self._stream_tasks:
+        for task in tasks:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
         self._stream_tasks.clear()
+        if self._audio_source is not None:
+            with contextlib.suppress(Exception):
+                await self._audio_source.aclose()
+            self._audio_source = None
         await self._room.disconnect()
-        self._audio_source = None
 
 
 @dataclass
