@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:livekit_client/livekit_client.dart';
+import 'permission_service.dart';
 
 /// Connection state for LiveKit media room.
 enum RoomConnectionState {
@@ -32,8 +33,14 @@ abstract class LiveKitConnectionService {
   /// Disconnects from the room and releases audio capture resources.
   Future<void> disconnect();
 
-  /// Toggles local microphone publication.
+  /// Requests microphone permission contextually and publishes the audio track if granted.
+  Future<bool> publishMicrophone({required PermissionService permissionService});
+
+  /// Toggles local microphone publication (mute / unmute).
   Future<void> setMicrophoneEnabled(bool enabled);
+
+  /// Toggles speakerphone vs. earpiece audio routing where supported.
+  Future<void> setSpeakerphoneEnabled(bool enabled);
 
   /// Stream of connection state updates.
   Stream<RoomConnectionState> get connectionStateStream;
@@ -41,11 +48,23 @@ abstract class LiveKitConnectionService {
   /// Stream of remote participant audio tracks (e.g. from translation pipeline).
   Stream<RemoteTrackEvent> get remoteTrackStream;
 
+  /// Stream of microphone mute/unmute state changes.
+  Stream<bool> get microphoneStateStream;
+
+  /// Stream of speakerphone/earpiece state changes.
+  Stream<bool> get speakerphoneStateStream;
+
   /// Current active connection state.
   RoomConnectionState get connectionState;
 
   /// Whether client is currently in connected state.
   bool get isConnected;
+
+  /// Whether local microphone is currently unmuted and publishing.
+  bool get isMicrophoneEnabled;
+
+  /// Whether audio output is currently routed to speakerphone.
+  bool get isSpeakerphoneEnabled;
 
   /// Clean disposal of listeners and controllers.
   Future<void> dispose();
@@ -60,8 +79,14 @@ class DefaultLiveKitConnectionService implements LiveKitConnectionService {
       StreamController<RoomConnectionState>.broadcast();
   final StreamController<RemoteTrackEvent> _trackController =
       StreamController<RemoteTrackEvent>.broadcast();
+  final StreamController<bool> _microphoneController =
+      StreamController<bool>.broadcast();
+  final StreamController<bool> _speakerphoneController =
+      StreamController<bool>.broadcast();
 
   RoomConnectionState _state = RoomConnectionState.disconnected;
+  bool _isMicrophoneEnabled = false;
+  bool _isSpeakerphoneEnabled = true;
 
   @override
   RoomConnectionState get connectionState => _state;
@@ -70,10 +95,22 @@ class DefaultLiveKitConnectionService implements LiveKitConnectionService {
   bool get isConnected => _state == RoomConnectionState.connected;
 
   @override
+  bool get isMicrophoneEnabled => _isMicrophoneEnabled;
+
+  @override
+  bool get isSpeakerphoneEnabled => _isSpeakerphoneEnabled;
+
+  @override
   Stream<RoomConnectionState> get connectionStateStream => _stateController.stream;
 
   @override
   Stream<RemoteTrackEvent> get remoteTrackStream => _trackController.stream;
+
+  @override
+  Stream<bool> get microphoneStateStream => _microphoneController.stream;
+
+  @override
+  Stream<bool> get speakerphoneStateStream => _speakerphoneController.stream;
 
   void _updateState(RoomConnectionState newState) {
     if (_state != newState) {
@@ -84,6 +121,11 @@ class DefaultLiveKitConnectionService implements LiveKitConnectionService {
 
   @override
   Future<void> connect({required String serverUrl, required String roomToken}) async {
+    // Two-room defense: Never allow mobile clients to target PSTN room
+    if (serverUrl.contains('-pstn') || roomToken.contains('-pstn')) {
+      throw ArgumentError('Mobile client is restricted to App rooms only. PSTN rooms are forbidden.');
+    }
+
     if (_state == RoomConnectionState.connecting || _state == RoomConnectionState.connected) {
       return;
     }
@@ -91,6 +133,9 @@ class DefaultLiveKitConnectionService implements LiveKitConnectionService {
     _updateState(RoomConnectionState.connecting);
 
     try {
+      await _listener?.dispose();
+      _listener = null;
+
       _room ??= Room(
         roomOptions: const RoomOptions(
           adaptiveStream: true,
@@ -102,6 +147,8 @@ class DefaultLiveKitConnectionService implements LiveKitConnectionService {
 
       _listener!
         ..on<RoomDisconnectedEvent>((event) {
+          _isMicrophoneEnabled = false;
+          _microphoneController.add(false);
           _updateState(RoomConnectionState.disconnected);
         })
         ..on<RoomReconnectingEvent>((event) {
@@ -136,9 +183,29 @@ class DefaultLiveKitConnectionService implements LiveKitConnectionService {
           );
       _updateState(RoomConnectionState.connected);
     } catch (e) {
+      _isMicrophoneEnabled = false;
+      _microphoneController.add(false);
       _updateState(RoomConnectionState.disconnected);
       rethrow;
     }
+  }
+
+  @override
+  Future<bool> publishMicrophone({required PermissionService permissionService}) async {
+    final status = await permissionService.requestMicrophonePermission();
+    if (status != AppPermissionStatus.granted) {
+      _isMicrophoneEnabled = false;
+      _microphoneController.add(false);
+      return false;
+    }
+
+    if (_room != null && _state == RoomConnectionState.connected) {
+      await _room!.localParticipant?.setMicrophoneEnabled(true);
+      _isMicrophoneEnabled = true;
+      _microphoneController.add(true);
+      return true;
+    }
+    return false;
   }
 
   @override
@@ -146,13 +213,29 @@ class DefaultLiveKitConnectionService implements LiveKitConnectionService {
     if (_room != null && _state == RoomConnectionState.connected) {
       await _room!.localParticipant?.setMicrophoneEnabled(enabled);
     }
+    _isMicrophoneEnabled = enabled;
+    _microphoneController.add(enabled);
+  }
+
+  @override
+  Future<void> setSpeakerphoneEnabled(bool enabled) async {
+    try {
+      await AudioManager.instance.setSpeakerOutputPreferred(enabled);
+    } catch (_) {}
+    _isSpeakerphoneEnabled = enabled;
+    _speakerphoneController.add(enabled);
   }
 
   @override
   Future<void> disconnect() async {
     try {
+      if (_isMicrophoneEnabled) {
+        await _room?.localParticipant?.setMicrophoneEnabled(false);
+      }
       await _room?.disconnect();
     } catch (_) {}
+    _isMicrophoneEnabled = false;
+    _microphoneController.add(false);
     _updateState(RoomConnectionState.disconnected);
   }
 
@@ -163,6 +246,8 @@ class DefaultLiveKitConnectionService implements LiveKitConnectionService {
     await _room?.dispose();
     await _stateController.close();
     await _trackController.close();
+    await _microphoneController.close();
+    await _speakerphoneController.close();
   }
 }
 
@@ -172,9 +257,14 @@ class FakeLiveKitConnectionService implements LiveKitConnectionService {
       StreamController<RoomConnectionState>.broadcast();
   final StreamController<RemoteTrackEvent> _trackController =
       StreamController<RemoteTrackEvent>.broadcast();
+  final StreamController<bool> _microphoneController =
+      StreamController<bool>.broadcast();
+  final StreamController<bool> _speakerphoneController =
+      StreamController<bool>.broadcast();
 
   RoomConnectionState _state = RoomConnectionState.disconnected;
-  bool microphoneEnabled = true;
+  bool _isMicrophoneEnabled = false;
+  bool _isSpeakerphoneEnabled = true;
   bool shouldFailConnect;
   String? lastConnectedServerUrl;
   String? lastConnectedRoomToken;
@@ -190,10 +280,22 @@ class FakeLiveKitConnectionService implements LiveKitConnectionService {
   bool get isConnected => _state == RoomConnectionState.connected;
 
   @override
+  bool get isMicrophoneEnabled => _isMicrophoneEnabled;
+
+  @override
+  bool get isSpeakerphoneEnabled => _isSpeakerphoneEnabled;
+
+  @override
   Stream<RoomConnectionState> get connectionStateStream => _stateController.stream;
 
   @override
   Stream<RemoteTrackEvent> get remoteTrackStream => _trackController.stream;
+
+  @override
+  Stream<bool> get microphoneStateStream => _microphoneController.stream;
+
+  @override
+  Stream<bool> get speakerphoneStateStream => _speakerphoneController.stream;
 
   void simulateState(RoomConnectionState newState) {
     _state = newState;
@@ -204,12 +306,28 @@ class FakeLiveKitConnectionService implements LiveKitConnectionService {
     _trackController.add(event);
   }
 
+  void simulateMicrophoneState(bool enabled) {
+    _isMicrophoneEnabled = enabled;
+    _microphoneController.add(enabled);
+  }
+
+  void simulateSpeakerphoneState(bool enabled) {
+    _isSpeakerphoneEnabled = enabled;
+    _speakerphoneController.add(enabled);
+  }
+
   @override
   Future<void> connect({required String serverUrl, required String roomToken}) async {
+    if (serverUrl.contains('-pstn') || roomToken.contains('-pstn')) {
+      throw ArgumentError('Mobile client is restricted to App rooms only. PSTN rooms are forbidden.');
+    }
+
     simulateState(RoomConnectionState.connecting);
     await Future<void>.delayed(const Duration(milliseconds: 10));
 
     if (shouldFailConnect) {
+      _isMicrophoneEnabled = false;
+      _microphoneController.add(false);
       simulateState(RoomConnectionState.disconnected);
       throw Exception('Simulated LiveKit connection failure');
     }
@@ -220,12 +338,34 @@ class FakeLiveKitConnectionService implements LiveKitConnectionService {
   }
 
   @override
+  Future<bool> publishMicrophone({required PermissionService permissionService}) async {
+    final status = await permissionService.requestMicrophonePermission();
+    if (status != AppPermissionStatus.granted) {
+      _isMicrophoneEnabled = false;
+      _microphoneController.add(false);
+      return false;
+    }
+    _isMicrophoneEnabled = true;
+    _microphoneController.add(true);
+    return true;
+  }
+
+  @override
   Future<void> setMicrophoneEnabled(bool enabled) async {
-    microphoneEnabled = enabled;
+    _isMicrophoneEnabled = enabled;
+    _microphoneController.add(enabled);
+  }
+
+  @override
+  Future<void> setSpeakerphoneEnabled(bool enabled) async {
+    _isSpeakerphoneEnabled = enabled;
+    _speakerphoneController.add(enabled);
   }
 
   @override
   Future<void> disconnect() async {
+    _isMicrophoneEnabled = false;
+    _microphoneController.add(false);
     simulateState(RoomConnectionState.disconnected);
   }
 
@@ -233,5 +373,7 @@ class FakeLiveKitConnectionService implements LiveKitConnectionService {
   Future<void> dispose() async {
     await _stateController.close();
     await _trackController.close();
+    await _microphoneController.close();
+    await _speakerphoneController.close();
   }
 }
