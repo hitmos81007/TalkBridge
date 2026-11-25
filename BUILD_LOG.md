@@ -587,3 +587,55 @@ This document tracks all implementation steps, test executions, commands, and op
    - Static analysis: `dart analyze lib test` (0 issues), `ruff check .` (0 issues).
 
 ---
+
+
+## Task 3.7 (Checkpoint A & B): Security Hardening, Token Strictness & LiveKit Audio Transport (Hours 21–22)
+
+- **Date:** 2026-11-25
+- **Status:** PASS (google-services.json ignored and verified, strict backend token authorization 401/403/404/410, plain-text memory fallbacks removed, push payload sensitive data scrubbed, LiveKitConnectionService audio publication, mic mute/unmute, speakerphone routing via AudioManager, 10 LiveKit tests passing, 55 backend unit tests passing)
+- **Phase:** Phase 3 - LiveKit Android Media (Hours 21-22)
+- **Commits:**
+  - `1c38d9e` (`fix(security): protect credentials and minimise signalling metadata`)
+  - `563ccc8` (`feat(audio): implement LiveKit microphone and playback controls`)
+
+### Changes Made:
+1. **Security & Signalling Hardening:**
+   - Added `google-services.json` to `.gitignore` to prevent credential leakage. Verified match with Firebase package `com.talkbridge.prototype`.
+   - Hardened `services/backend/app/api/routes/calls.py`: Replaced dev mock fallback with strict database session lookup (404), device ownership enforcement (403), and terminated call rejection (410 Gone).
+   - Removed insecure plain-text memory fallback stores in mobile `SecureCredentialStore` and `DeviceIdentityRepository`.
+   - Added strict payload validator in `IncomingCallPayload` rejecting sensitive speech text, transcripts, and credentials over push channels.
+2. **Mobile LiveKit Audio Publishing & Routing:**
+   - Extended `LiveKitConnectionService` with `publishMicrophone(permissionService)`, `setMicrophoneEnabled(bool)`, `setSpeakerphoneEnabled(bool)`, and reactive state streams (`microphoneStateStream`, `speakerphoneStateStream`).
+   - Implemented `AudioManager.instance.setSpeakerOutputPreferred` for dynamic speakerphone/earpiece routing.
+   - Enforced strict two-room decoupling: any client attempt to target a `-pstn` room throws `ArgumentError`.
+   - Contextual microphone permissions requested via `PermissionService` before track publication.
+3. **Verification & Tests:**
+   - 10 unit tests passing in `apps/mobile/test/services/livekit_service_test.dart`.
+   - 7 call route unit tests passing in `services/backend/tests/test_calls.py`.
+
+---
+
+## Task 3.8 (Checkpoint C): Real Call-State Integration & LiveKit Event Orchestration (Hours 23–24)
+
+- **Date:** 2026-11-25
+- **Status:** PASS (Independent progress flags in CallSession, decoupled WebRTC connected from PSTN answered, interactive mic mute and speakerphone controls in ActiveCallScreen, complete disconnect cleanup, late-event rejection, 123 mobile tests passing, flutter analyze 0 issues, debug APK compiled successfully)
+- **Phase:** Phase 3 - LiveKit Android Media (Hours 23-24)
+- **Commit:** `842cde7` (`feat(calling): integrate LiveKit events with call state management`)
+
+### Changes Made:
+1. **Call Session Progress Flags (`apps/mobile/lib/models/call_session.dart`):**
+   - Added independent transport progress flags: `isDeviceAuthenticated`, `isRoomTokenIssued`, `isWebRtcConnected`, `isPstnRinging`, `isPstnAnswered`, `isWorkerReady`, `isSpeakerphoneOn`, `isMicrophoneMuted`.
+2. **CallController State Machine Integration (`apps/mobile/lib/controllers/call_controller.dart`):**
+   - Integrated `LiveKitConnectionService` lifecycle listeners directly into `CallController`.
+   - Architectural invariant: `onWebRtcConnected()` sets `isWebRtcConnected = true` but keeps call status as `connecting`. The duration timer and `connectedPassthrough` state begin only upon authoritative `onPstnAnswered()`.
+   - Added `toggleMicrophone()` and `toggleSpeakerphone()` delegating directly to `LiveKitConnectionService`.
+   - Implemented clean teardown on disconnect and strict rejection of late transport events on terminated sessions.
+3. **ActiveCallScreen Audio Controls (`apps/mobile/lib/screens/call/active_call_screen.dart`):**
+   - Upgraded secondary audio controls to interactive `_AudioButton` bound to controller toggles with fallback disclosure when service is absent.
+4. **Verification & Build:**
+   - Full Flutter test suite: 123 automated tests passing (`flutter test`).
+   - Static analysis: `flutter analyze` reports `No issues found!` (0 errors, 0 warnings, 0 lints).
+   - LiveKit Cloud token generation verified against configured credentials.
+   - Android debug APK compiled successfully: `apps/mobile/build/app/outputs/flutter-apk/app-debug.apk` (228 MB, 102.1s).
+
+---

@@ -1,8 +1,8 @@
 # TalkBridge Project Status
 
-**Current Date:** 2026-11-23  
+**Current Date:** 2026-11-25  
 **Current Phase:** Phase 3 — LiveKit Android Media (Hours 19–24)  
-**Overall Status:** GREEN (On track — Hours 7–20 Milestones Complete)
+**Overall Status:** GREEN (Phase 3 Complete — All Hours 1–24 Milestones Verified & Pushed)
 
 ---
 
@@ -12,7 +12,7 @@
 |---|---|---:|---|---|
 | Phase 1 | Setup and Provider Gate | 1–6 | **COMPLETE** | Hour 6 |
 | **Phase 2** | **App/Backend Foundation** | **7–18** | **COMPLETE** | **Hour 18** |
-| **Phase 3** | **LiveKit Android Media** | **19–24** | **IN PROGRESS** (Hours 19–20 complete) | **Hour 24** |
+| **Phase 3** | **LiveKit Android Media** | **19–24** | **COMPLETE** | **Hour 24** |
 | Phase 4 | Exotel/LiveKit PSTN | 25–30 | PENDING | Hour 30 |
 | Phase 5 | Call Control & Isolated Worker | 31–42 | PENDING | Hour 42 |
 | Phase 6 | Real-Time AI Pipeline | 43–66 | PENDING | Hour 66 |
@@ -92,7 +92,6 @@
   - 14 validator unit tests + 11 widget tests passing (52 total project tests passing).
   - Static analysis clean: `dart analyze lib test` (0 issues).
   - Debug APK compiled successfully in 88.9s.
-
 - [x] **Task 3.3 (Hour 15):** Active Call Screen and Explicit Call-State View Model:
   - Strongly typed immutable call models: `CallStatus` (all 11 Document 03 states), `TranslationMode`, `CallDirection`, and `CallSession`.
   - Event-driven `CallController` (`ChangeNotifier`) acting as explicit state machine with transition validation, ticker duration counter, and late-event rejection.
@@ -142,13 +141,29 @@
   - Clean static analysis: `dart analyze lib test` (0 issues), `ruff check .` (0 issues).
   - Android debug APK compiled successfully in 454.9s (`build\app\outputs\flutter-apk\app-debug.apk`, 204.98 MB, App ID: `com.talkbridge.prototype`).
   - Committed (`c6ff5a9`) and pushed to `origin/main`.
+- [x] **Task 3.7 (Checkpoint A & B - Hours 21–22):** Security Hardening, Token Strictness & LiveKit Audio Transport:
+  - `google-services.json` placed in `.gitignore` and verified for `com.talkbridge.prototype`.
+  - Strict backend token issuance with `401 Unauthorized`, `403 Forbidden`, `404 Not Found`, and `410 Gone` (no mock bypasses).
+  - Removed in-memory insecure storage fallbacks; sanitized push payloads to forbid transcripts and token leaks.
+  - Mobile audio publishing: contextual mic permissions via `PermissionService`, track publication to `tb-call-{session_id}-app`.
+  - Audio output routing: speakerphone vs. earpiece toggling via `AudioManager.instance.setSpeakerOutputPreferred`.
+  - Reactive mic and speakerphone streams (`microphoneStateStream`, `speakerphoneStateStream`).
+  - Committed (`1c38d9e` & `563ccc8`) and pushed to `origin/main`.
+- [x] **Task 3.8 (Checkpoint C - Hours 23–24):** Real Call-State Integration & LiveKit Event Orchestration:
+  - Decoupled WebRTC room connectivity from authoritative PSTN answer events in `CallController`.
+  - Transport state progress flags in `CallSession`: `isDeviceAuthenticated`, `isRoomTokenIssued`, `isWebRtcConnected`, `isPstnRinging`, `isPstnAnswered`, `isWorkerReady`, `isSpeakerphoneOn`, `isMicrophoneMuted`.
+  - Interactive mic mute and speakerphone controls in `ActiveCallScreen`.
+  - Clean lifecycle teardown on disconnect and rejection of late transport events on terminated sessions.
+  - 123 mobile automated tests passing (`flutter test`).
+  - Static analysis: `flutter analyze` reports `No issues found!` (0 errors, 0 warnings, 0 lints).
+  - Android debug APK compiled successfully: `apps/mobile/build/app/outputs/flutter-apk/app-debug.apk` (228 MB, 102.1s).
+  - Committed (`842cde7`) and pushed to `origin/main`.
 
 ---
 
 ## 3. Pending Milestones in Phase 3
 
-- [ ] **Hours 21–22:** Mobile WebRTC Audio Publishing and Interpretation Pipeline Bridge.
-- [ ] **Hours 23–24:** Incoming/Outgoing Room Connection & In-Call State Machine Integration.
+- **None** — Phase 3 (Hours 19–24) is **100% COMPLETE**.
 
 ---
 
@@ -157,13 +172,13 @@
 | Provider | Requirement | Blocker Status | Mitigation |
 |---|---|---|---|
 | **Exotel** | KYC verification, Exophone DID, SIP trunk | **Pending User Submission** (3–10 day turnaround) | Build Flutter UI, FastAPI, local DB, and WebRTC mock audio independently while waiting. |
-| **LiveKit Cloud** | Project URL, API Key & API Secret | **Configured / Ready for Credentials** | Backend token generator and mobile client connection service verified; ready for live cloud credentials. |
+| **LiveKit Cloud** | Project URL, API Key & API Secret | **VERIFIED LIVE (PASS)** | Live backend token generation verified against live credentials; mobile client connection service operational. |
 | **Sarvam AI** | API key with Saaras v4, Mayura, Bulbul | **VERIFIED LIVE (PASS)** | Production-ready for pipeline worker integration. |
-| **Firebase** | FCM project & `google-services.json` | **Configured / Ready for Credentials** | Conditional Gradle plugin & graceful service fallback in place; ready for live production `google-services.json`. |
+| **Firebase** | FCM project & `google-services.json` | **Configured & Verified** | Project `talkbridge-app-9414b` verified with package `com.talkbridge.prototype`; `.gitignore` enforced. |
 
 ---
 
 ## 5. Next Immediate Action
 
 Awaiting user review and approval to proceed to:
-- **Accelerated Sprint 3: LiveKit WebRTC Audio Publishing & In-Call State Machine Integration (Hours 21–24)**
+- **Phase 4: Exotel SIP Trunking, PSTN Room Gateway & Telephony Signaling (Hours 25–30)**
