@@ -17,6 +17,14 @@ class CallSession {
   final String? errorMessage;
   final String? terminationReason;
   final bool isPendingOperation;
+  final bool isDeviceAuthenticated;
+  final bool isRoomTokenIssued;
+  final bool isWebRtcConnected;
+  final bool isPstnRinging;
+  final bool isPstnAnswered;
+  final bool isWorkerReady;
+  final bool isSpeakerphoneOn;
+  final bool isMicrophoneMuted;
 
   const CallSession({
     this.callId,
@@ -33,6 +41,14 @@ class CallSession {
     this.errorMessage,
     this.terminationReason,
     this.isPendingOperation = false,
+    this.isDeviceAuthenticated = false,
+    this.isRoomTokenIssued = false,
+    this.isWebRtcConnected = false,
+    this.isPstnRinging = false,
+    this.isPstnAnswered = false,
+    this.isWorkerReady = false,
+    this.isSpeakerphoneOn = true,
+    this.isMicrophoneMuted = false,
   });
 
   /// Factory creating an initial idle session.
@@ -44,6 +60,8 @@ class CallSession {
       otherLanguage: 'te-IN',
       status: CallStatus.idle,
       translationMode: TranslationMode.passthrough,
+      isSpeakerphoneOn: true,
+      isMicrophoneMuted: false,
     );
   }
 
@@ -79,6 +97,14 @@ class CallSession {
     String? errorMessage,
     String? terminationReason,
     bool? isPendingOperation,
+    bool? isDeviceAuthenticated,
+    bool? isRoomTokenIssued,
+    bool? isWebRtcConnected,
+    bool? isPstnRinging,
+    bool? isPstnAnswered,
+    bool? isWorkerReady,
+    bool? isSpeakerphoneOn,
+    bool? isMicrophoneMuted,
   }) {
     return CallSession(
       callId: callId ?? this.callId,
@@ -95,6 +121,14 @@ class CallSession {
       errorMessage: errorMessage ?? this.errorMessage,
       terminationReason: terminationReason ?? this.terminationReason,
       isPendingOperation: isPendingOperation ?? this.isPendingOperation,
+      isDeviceAuthenticated: isDeviceAuthenticated ?? this.isDeviceAuthenticated,
+      isRoomTokenIssued: isRoomTokenIssued ?? this.isRoomTokenIssued,
+      isWebRtcConnected: isWebRtcConnected ?? this.isWebRtcConnected,
+      isPstnRinging: isPstnRinging ?? this.isPstnRinging,
+      isPstnAnswered: isPstnAnswered ?? this.isPstnAnswered,
+      isWorkerReady: isWorkerReady ?? this.isWorkerReady,
+      isSpeakerphoneOn: isSpeakerphoneOn ?? this.isSpeakerphoneOn,
+      isMicrophoneMuted: isMicrophoneMuted ?? this.isMicrophoneMuted,
     );
   }
 

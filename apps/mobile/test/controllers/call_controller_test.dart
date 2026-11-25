@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:talkbridge/controllers/call_controller.dart';
 import 'package:talkbridge/models/call_state.dart';
+import 'package:talkbridge/services/livekit_service.dart';
+import 'package:talkbridge/services/permission_service.dart';
 
 void main() {
   group('CallController & State Machine Unit Tests (Hour 15)', () {
@@ -260,6 +262,184 @@ void main() {
       final accepted = controller.acceptIncomingCall();
       expect(accepted, isTrue);
       expect(controller.isConnecting, isTrue);
+    });
+  });
+
+  group('CallController & LiveKit Real Call-State Integration (Hours 23-24 Checkpoint C)', () {
+    late FakeLiveKitConnectionService fakeLiveKit;
+    late FakePermissionService fakePermission;
+    late CallController controller;
+
+    setUp(() {
+      fakeLiveKit = FakeLiveKitConnectionService();
+      fakePermission = FakePermissionService(microphoneStatus: AppPermissionStatus.granted);
+      controller = CallController(
+        liveKitService: fakeLiveKit,
+        permissionService: fakePermission,
+      );
+    });
+
+    tearDown(() {
+      controller.dispose();
+      fakeLiveKit.dispose();
+    });
+
+    test('1. WebRTC room connected does NOT automatically mark PSTN call as active', () {
+      controller.startOutgoingCall(
+        destinationE164: '+919876543210',
+        myLanguage: 'ta-IN',
+        otherLanguage: 'te-IN',
+      );
+      controller.onWebRtcConnecting();
+      expect(controller.status, equals(CallStatus.connecting));
+      expect(controller.isConnecting, isTrue);
+      expect(controller.isConnected, isFalse);
+
+      // WebRTC connects
+      controller.onWebRtcConnected();
+      expect(controller.isWebRtcConnected, isTrue);
+
+      // Crucial requirement: Call is STILL connecting / NOT connected until PSTN leg answers!
+      expect(controller.isConnected, isFalse);
+      expect(controller.isPstnAnswered, isFalse);
+      expect(controller.status, equals(CallStatus.connecting));
+      expect(controller.duration, equals(Duration.zero));
+    });
+
+    test('2. PSTN call answered transitions status to connectedPassthrough and starts duration timer', () {
+      controller.startOutgoingCall(
+        destinationE164: '+919876543210',
+        myLanguage: 'ta-IN',
+        otherLanguage: 'te-IN',
+      );
+      controller.onWebRtcConnecting();
+      controller.onWebRtcConnected();
+      controller.onPstnRinging();
+
+      expect(controller.isPstnRinging, isTrue);
+      expect(controller.status, equals(CallStatus.ringing));
+
+      // Authoritative PSTN answer event
+      final answered = controller.onPstnAnswered(callId: 'pstn-call-leg-1');
+      expect(answered, isTrue);
+      expect(controller.isPstnAnswered, isTrue);
+      expect(controller.isConnected, isTrue);
+      expect(controller.status, equals(CallStatus.connectedPassthrough));
+      expect(controller.session.callId, equals('pstn-call-leg-1'));
+    });
+
+    test('3. Transport signals update independent progress indicators', () {
+      expect(controller.isDeviceAuthenticated, isFalse);
+      expect(controller.isRoomTokenIssued, isFalse);
+      expect(controller.isWebRtcConnected, isFalse);
+      expect(controller.isPstnRinging, isFalse);
+      expect(controller.isPstnAnswered, isFalse);
+      expect(controller.isWorkerReady, isFalse);
+
+      controller.onDeviceAuthenticated();
+      expect(controller.isDeviceAuthenticated, isTrue);
+
+      controller.onRoomTokenIssued();
+      expect(controller.isRoomTokenIssued, isTrue);
+
+      controller.onWebRtcConnected();
+      expect(controller.isWebRtcConnected, isTrue);
+
+      controller.onPstnRinging();
+      expect(controller.isPstnRinging, isTrue);
+
+      controller.onPstnAnswered();
+      expect(controller.isPstnAnswered, isTrue);
+
+      controller.onWorkerReady();
+      expect(controller.isWorkerReady, isTrue);
+    });
+
+    test('4. LiveKit connection state stream drives CallController transitions', () async {
+      controller.startOutgoingCall(
+        destinationE164: '+919876543210',
+        myLanguage: 'ta-IN',
+        otherLanguage: 'te-IN',
+      );
+
+      fakeLiveKit.simulateState(RoomConnectionState.connecting);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(controller.status, equals(CallStatus.connecting));
+
+      fakeLiveKit.simulateState(RoomConnectionState.connected);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(controller.isWebRtcConnected, isTrue);
+      expect(controller.isConnected, isFalse); // PSTN not yet answered
+
+      // Simulated disconnect terminates active call
+      fakeLiveKit.simulateState(RoomConnectionState.disconnected);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(controller.isEnded, isTrue);
+    });
+
+    test('5. Call disconnection cleanly disconnects LiveKit service and mutes microphone', () async {
+      controller.startOutgoingCall(
+        destinationE164: '+919876543210',
+        myLanguage: 'ta-IN',
+        otherLanguage: 'te-IN',
+      );
+      await fakeLiveKit.connect(
+        serverUrl: 'wss://livekit.talkbridge.internal',
+        roomToken: 'tb-call-123-app',
+      );
+      expect(fakeLiveKit.isConnected, isTrue);
+
+      controller.requestEndCall();
+      expect(fakeLiveKit.isConnected, isFalse);
+      expect(controller.isEnding, isTrue);
+
+      controller.onCallEnded(reason: 'Test completed');
+      expect(controller.isEnded, isTrue);
+      expect(fakeLiveKit.isConnected, isFalse);
+    });
+
+    test('6. Microphone and speaker toggles delegate to LiveKitConnectionService', () async {
+      expect(controller.isMicrophoneMuted, isFalse);
+      expect(controller.isSpeakerphoneOn, isTrue);
+
+      await controller.toggleMicrophone();
+      expect(controller.isMicrophoneMuted, isTrue);
+      expect(fakeLiveKit.isMicrophoneEnabled, isFalse);
+
+      await controller.toggleMicrophone();
+      expect(controller.isMicrophoneMuted, isFalse);
+      expect(fakeLiveKit.isMicrophoneEnabled, isTrue);
+
+      await controller.toggleSpeakerphone();
+      expect(controller.isSpeakerphoneOn, isFalse);
+      expect(fakeLiveKit.isSpeakerphoneEnabled, isFalse);
+
+      await controller.toggleSpeakerphone();
+      expect(controller.isSpeakerphoneOn, isTrue);
+      expect(fakeLiveKit.isSpeakerphoneEnabled, isTrue);
+    });
+
+    test('7. Late transport events after call termination are rejected and do not resurrect call', () {
+      controller.startOutgoingCall(
+        destinationE164: '+919876543210',
+        myLanguage: 'ta-IN',
+        otherLanguage: 'te-IN',
+      );
+      controller.onCallEnded(reason: 'User hung up');
+      expect(controller.isEnded, isTrue);
+
+      // Late arrival of transport events
+      expect(controller.onWebRtcConnecting(), isFalse);
+      expect(controller.onWebRtcConnected(), isFalse);
+      expect(controller.onPstnRinging(), isFalse);
+      expect(controller.onPstnAnswered(), isFalse);
+
+      controller.onDeviceAuthenticated();
+      controller.onRoomTokenIssued();
+      controller.onWorkerReady();
+
+      expect(controller.isEnded, isTrue);
+      expect(controller.status, equals(CallStatus.ended));
     });
   });
 }

@@ -367,22 +367,49 @@ class ActiveCallScreen extends StatelessWidget {
                   ],
 
                   // Secondary Audio Route Controls (Mute & Speakerphone)
-                  // Clearly marked as hardware pending per prompt instructions.
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
                       Expanded(
-                        child: _UnimplementedAudioButton(
-                          icon: Icons.mic_off_outlined,
-                          label: 'Mute',
+                        child: _AudioButton(
+                          icon: controller.isMicrophoneMuted ? Icons.mic_off : Icons.mic_off_outlined,
+                          label: controller.isMicrophoneMuted ? 'Muted' : 'Mute',
+                          isPending: controller.liveKitService == null,
                           unavailableReason: 'Microphone mute control pending Phase 3 audio integration',
+                          onPressed: () {
+                            if (controller.liveKitService == null) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Microphone mute control pending Phase 3 audio integration'),
+                                  duration: Duration(seconds: 2),
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            } else {
+                              controller.toggleMicrophone();
+                            }
+                          },
                         ),
                       ),
                       Expanded(
-                        child: _UnimplementedAudioButton(
-                          icon: Icons.volume_up_outlined,
-                          label: 'Speaker',
+                        child: _AudioButton(
+                          icon: controller.isSpeakerphoneOn ? Icons.volume_up : Icons.volume_up_outlined,
+                          label: controller.isSpeakerphoneOn ? 'Speaker' : 'Earpiece',
+                          isPending: controller.liveKitService == null,
                           unavailableReason: 'Speakerphone route control pending Phase 3 audio integration',
+                          onPressed: () {
+                            if (controller.liveKitService == null) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Speakerphone route control pending Phase 3 audio integration'),
+                                  duration: Duration(seconds: 2),
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            } else {
+                              controller.toggleSpeakerphone();
+                            }
+                          },
                         ),
                       ),
                     ],
@@ -426,15 +453,19 @@ class ActiveCallScreen extends StatelessWidget {
   }
 }
 
-class _UnimplementedAudioButton extends StatelessWidget {
+class _AudioButton extends StatelessWidget {
   final IconData icon;
   final String label;
+  final bool isPending;
   final String unavailableReason;
+  final VoidCallback onPressed;
 
-  const _UnimplementedAudioButton({
+  const _AudioButton({
     required this.icon,
     required this.label,
+    required this.isPending,
     required this.unavailableReason,
+    required this.onPressed,
   });
 
   @override
@@ -443,17 +474,9 @@ class _UnimplementedAudioButton extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
-          onPressed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(unavailableReason),
-                duration: const Duration(seconds: 2),
-                behavior: SnackBarBehavior.floating,
-              ),
-            );
-          },
+          onPressed: onPressed,
           icon: Icon(icon, color: AppColors.textMuted),
-          tooltip: unavailableReason,
+          tooltip: isPending ? unavailableReason : label,
           style: IconButton.styleFrom(
             backgroundColor: AppColors.surface,
             minimumSize: const Size(48, 48),
@@ -465,7 +488,7 @@ class _UnimplementedAudioButton extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          '$label (Pending)',
+          isPending ? '$label (Pending)' : label,
           style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,

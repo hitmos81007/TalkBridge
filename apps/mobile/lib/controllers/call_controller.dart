@@ -2,15 +2,64 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/call_session.dart';
 import '../models/call_state.dart';
+import '../services/livekit_service.dart';
+import '../services/permission_service.dart';
 
 /// Authoritative call-state controller managing lifecycle state transitions.
 /// Follows Document 03 (App Flow) state machine specifications.
+/// Distinguishes WebRTC transport connectivity from authoritative PSTN answer events.
 class CallController extends ChangeNotifier {
   CallSession _session;
   Timer? _durationTimer;
+  final LiveKitConnectionService? liveKitService;
+  final PermissionService? permissionService;
+  StreamSubscription<RoomConnectionState>? _liveKitSub;
+  StreamSubscription<bool>? _micSub;
+  StreamSubscription<bool>? _speakerSub;
 
-  CallController({CallSession? initialSession})
-      : _session = initialSession ?? CallSession.idle();
+  CallController({
+    CallSession? initialSession,
+    this.liveKitService,
+    this.permissionService,
+  })  : _session = initialSession ?? CallSession.idle() {
+    _initLiveKitListeners();
+  }
+
+  void _initLiveKitListeners() {
+    if (liveKitService == null) return;
+
+    _liveKitSub = liveKitService!.connectionStateStream.listen((state) {
+      if (isTerminated) return;
+      switch (state) {
+        case RoomConnectionState.connecting:
+          onWebRtcConnecting();
+          break;
+        case RoomConnectionState.connected:
+          onWebRtcConnected();
+          break;
+        case RoomConnectionState.reconnecting:
+          onWebRtcReconnecting();
+          break;
+        case RoomConnectionState.disconnected:
+          if (isConnected || isConnecting) {
+            onCallEnded(reason: 'LiveKit disconnected');
+          }
+          break;
+      }
+    });
+
+    _micSub = liveKitService!.microphoneStateStream.listen((enabled) {
+      if (isTerminated) return;
+      _session = _session.copyWith(isMicrophoneMuted: !enabled);
+      notifyListeners();
+    });
+
+    _speakerSub = liveKitService!.speakerphoneStateStream.listen((enabled) {
+      if (isTerminated) return;
+      _session = _session.copyWith(isSpeakerphoneOn: enabled);
+      notifyListeners();
+    });
+  }
 
   CallSession get session => _session;
   CallStatus get status => _session.status;
@@ -36,10 +85,124 @@ class CallController extends ChangeNotifier {
   bool get isExpired => _session.isExpired;
   bool get isTerminated => _session.isTerminated;
 
+  // Independent transport progress flags
+  bool get isDeviceAuthenticated => _session.isDeviceAuthenticated;
+  bool get isRoomTokenIssued => _session.isRoomTokenIssued;
+  bool get isWebRtcConnected => _session.isWebRtcConnected;
+  bool get isPstnRinging => _session.isPstnRinging;
+  bool get isPstnAnswered => _session.isPstnAnswered;
+  bool get isWorkerReady => _session.isWorkerReady;
+  bool get isSpeakerphoneOn => _session.isSpeakerphoneOn;
+  bool get isMicrophoneMuted => _session.isMicrophoneMuted;
+
   @override
   void dispose() {
     _stopDurationTimer();
+    _liveKitSub?.cancel();
+    _micSub?.cancel();
+    _speakerSub?.cancel();
     super.dispose();
+  }
+
+  /// 1. Device authenticated signal
+  void onDeviceAuthenticated() {
+    if (isTerminated) return;
+    _session = _session.copyWith(isDeviceAuthenticated: true);
+    notifyListeners();
+  }
+
+  /// 2. Room token issued signal
+  void onRoomTokenIssued({String? serverUrl, String? roomToken}) {
+    if (isTerminated) return;
+    _session = _session.copyWith(isRoomTokenIssued: true);
+    notifyListeners();
+
+    if (liveKitService != null && serverUrl != null && roomToken != null) {
+      liveKitService!.connect(serverUrl: serverUrl, roomToken: roomToken);
+    }
+  }
+
+  /// 3. WebRTC handshake initiated
+  bool onWebRtcConnecting() {
+    if (isTerminated) return false;
+    _session = _session.copyWith(status: CallStatus.connecting);
+    notifyListeners();
+    return true;
+  }
+
+  /// 4. WebRTC media room connected.
+  /// NOTE: This marks WebRTC transport ready, but DOES NOT confirm that PSTN leg is answered!
+  bool onWebRtcConnected() {
+    if (isTerminated) return false;
+    _session = _session.copyWith(isWebRtcConnected: true);
+    notifyListeners();
+
+    if (liveKitService != null && permissionService != null) {
+      liveKitService!.publishMicrophone(permissionService: permissionService!);
+    }
+    return true;
+  }
+
+  /// Reconnection state handling
+  void onWebRtcReconnecting() {
+    if (isTerminated) return;
+    notifyListeners();
+  }
+
+  /// 5. PSTN participant ringing
+  bool onPstnRinging() {
+    if (isTerminated) return false;
+    _session = _session.copyWith(
+      isPstnRinging: true,
+      status: CallStatus.ringing,
+    );
+    notifyListeners();
+    return true;
+  }
+
+  /// 6. PSTN call answered (Authoritative backend/telephony event)
+  bool onPstnAnswered({String? callId}) {
+    if (isTerminated) return false;
+    _session = _session.copyWith(isPstnAnswered: true);
+    notifyListeners();
+    return onConnectedPassthrough(callId: callId);
+  }
+
+  /// 7. Translation worker ready signal
+  void onWorkerReady() {
+    if (isTerminated) return;
+    _session = _session.copyWith(isWorkerReady: true);
+    notifyListeners();
+  }
+
+  /// 8. Translation mode confirmed
+  void onTranslationModeConfirmed(TranslationMode mode) {
+    if (isTerminated || !isConnected) return;
+    if (mode == TranslationMode.translating) {
+      onTranslationActivated();
+    } else {
+      onTranslationPaused();
+    }
+  }
+
+  /// Toggles local microphone mute/unmute
+  Future<void> toggleMicrophone() async {
+    final newMute = !_session.isMicrophoneMuted;
+    _session = _session.copyWith(isMicrophoneMuted: newMute);
+    notifyListeners();
+    if (liveKitService != null) {
+      await liveKitService!.setMicrophoneEnabled(!newMute);
+    }
+  }
+
+  /// Toggles speakerphone vs earpiece routing
+  Future<void> toggleSpeakerphone() async {
+    final newSpeaker = !_session.isSpeakerphoneOn;
+    _session = _session.copyWith(isSpeakerphoneOn: newSpeaker);
+    notifyListeners();
+    if (liveKitService != null) {
+      await liveKitService!.setSpeakerphoneEnabled(newSpeaker);
+    }
   }
 
   /// Initiates an outgoing call request.
@@ -96,6 +259,9 @@ class CallController extends ChangeNotifier {
   bool onConnectedPassthrough({String? callId}) {
     if (isTerminated ||
         (status != CallStatus.connecting &&
+            status != CallStatus.ringing &&
+            status != CallStatus.requesting &&
+            status != CallStatus.waitingForApp &&
             status != CallStatus.connectedTranslated &&
             status != CallStatus.connectedPassthrough)) {
       return false;
@@ -247,6 +413,7 @@ class CallController extends ChangeNotifier {
       status: CallStatus.ending,
       isPendingOperation: true,
     );
+    liveKitService?.disconnect();
     notifyListeners();
     return true;
   }
@@ -257,6 +424,7 @@ class CallController extends ChangeNotifier {
     if (isFailed || isExpired) return false; // Do not resurrect failed or expired call
 
     _stopDurationTimer();
+    liveKitService?.disconnect();
     _session = _session.copyWith(
       status: CallStatus.ended,
       terminationReason: reason,
@@ -273,6 +441,7 @@ class CallController extends ChangeNotifier {
     if (isEnded || isExpired) return false; // Do not resurrect ended or expired call
 
     _stopDurationTimer();
+    liveKitService?.disconnect();
     _session = _session.copyWith(
       status: CallStatus.failed,
       errorMessage: errorMessage,
