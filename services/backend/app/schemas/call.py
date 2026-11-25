@@ -28,6 +28,11 @@ CallStatus = Literal[
 ]
 TranslationMode = Literal["passthrough", "translated"]
 
+TERMINAL_CALL_STATUSES: frozenset[str] = frozenset({"ended", "failed", "expired"})
+ACTIVE_CALL_STATUSES: frozenset[str] = frozenset(
+    {"created", "ringing", "waiting_for_app", "connecting", "active", "ending"}
+)
+
 
 class CallSessionCreate(BaseModel):
     """Payload to initiate an outgoing telephone call with translation."""
@@ -35,6 +40,12 @@ class CallSessionCreate(BaseModel):
     destination_e164: str = Field(description="Target mobile phone number in E.164 format (+91...)")
     my_language: SupportedLanguage = Field(default="ta-IN", description="Mobile user language")
     other_language: SupportedLanguage = Field(default="te-IN", description="Telephone participant language")
+    idempotency_key: str | None = Field(
+        default=None,
+        min_length=4,
+        max_length=128,
+        description="Optional client idempotency key to prevent duplicate billable SIP attempts",
+    )
 
     @field_validator("destination_e164")
     @classmethod
@@ -66,8 +77,10 @@ class CallSessionResponse(BaseModel):
     caller_e164: str | None = Field(default=None, description="Caller phone number (masked if private)")
     callee_e164: str = Field(description="Callee phone number")
     did_e164: str | None = Field(default=None, description="DID assigned to PSTN leg")
-    app_room_name: str = Field(description="Private LiveKit app-side room (tb-{call_id}-app)")
-    pstn_room_name: str = Field(description="Private LiveKit PSTN-side room (tb-{call_id}-pstn)")
+    app_room_name: str = Field(description="Private LiveKit app-side room (tb-call-{call_id}-app)")
+    pstn_room_name: str = Field(description="Private LiveKit PSTN-side room (tb-call-{call_id}-pstn)")
+    sip_participant_identity: str | None = Field(default=None, description="SIP participant identity in PSTN room")
+    provider_call_id: str | None = Field(default=None, description="Provider/SIP call identifier")
     translation_enabled_at: datetime | None = Field(default=None, description="Timestamp translation was enabled")
     consent_notice_at: datetime | None = Field(default=None, description="Timestamp audible notice played")
     started_at: datetime | None = Field(default=None, description="Call start timestamp")
@@ -92,3 +105,40 @@ class CallTokenResponse(BaseModel):
     room_name: str = Field(description="Isolated mobile application room name (ends with -app)")
     token: str = Field(description="Short-lived least-privilege JWT token")
     expires_in: int = Field(default=900, description="Token expiration window in seconds")
+
+
+class CallOutgoingResponse(BaseModel):
+    """Response for initiating an outgoing PSTN call session."""
+
+    session: CallSessionResponse
+    app_room_token: CallTokenResponse | None = Field(
+        default=None,
+        description="Present when SIP origination started; None if session failed immediately",
+    )
+    idempotent_replay: bool = Field(
+        default=False,
+        description="True when an existing session was returned for a repeated idempotency key",
+    )
+
+
+class CallActionResponse(BaseModel):
+    """Response for accept/decline/mode/end call operations."""
+
+    session: CallSessionResponse
+    app_room_token: CallTokenResponse | None = None
+
+
+class CallModeUpdateRequest(BaseModel):
+    """Request to switch between passthrough and translated mode."""
+
+    mode: TranslationMode
+    consent_notice_played: bool = Field(
+        default=False,
+        description="Must be True before entering translated mode",
+    )
+
+
+class CallEndRequest(BaseModel):
+    """Optional termination reason when ending a call."""
+
+    reason: str = Field(default="user_hangup", min_length=1, max_length=64)

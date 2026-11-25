@@ -1,33 +1,173 @@
 """
-Call management and LiveKit room token route handlers.
+Call management, session control plane, and LiveKit room token route handlers.
 Implements Document 05 specifications with strict device ownership verification.
 """
 
-import logging
+from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+import logging
+import uuid
+
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
-from app.core.security import get_current_device, get_device_secret
+from app.core.security import get_current_device
 from app.db.session import get_db
-from app.models.call import CallSession
 from app.models.device import AppDevice
-from app.schemas.call import CallTokenRequest, CallTokenResponse
-from app.services.livekit_service import generate_app_room_token
+from app.schemas.call import (
+    TERMINAL_CALL_STATUSES,
+    CallActionResponse,
+    CallEndRequest,
+    CallModeUpdateRequest,
+    CallOutgoingResponse,
+    CallSessionCreate,
+    CallSessionResponse,
+    CallTokenRequest,
+    CallTokenResponse,
+)
+from app.services.call_session_service import (
+    accept_call_session,
+    change_call_mode,
+    decline_or_end_call,
+    initiate_outgoing_call,
+    load_owned_session,
+    register_dev_call_session,
+    resolve_app_room_token,
+)
+from app.services.livekit_service import LiveKitCloudSipGateway, LiveKitSipGateway
 
 logger = logging.getLogger("talkbridge.calls")
 router = APIRouter(prefix="/calls", tags=["Calls"])
 
 
-# In-memory session store for development when DB is unconfigured
-_dev_sessions: dict[str, CallSession] = {}
+def get_sip_gateway(settings: Settings = Depends(get_settings)) -> LiveKitSipGateway:
+    """Dependency providing LiveKit SIP Gateway (overridable in unit tests)."""
+    return LiveKitCloudSipGateway(settings)
 
 
-def register_dev_call_session(session: CallSession) -> None:
-    """Helper for testing or development when database is unconfigured."""
-    _dev_sessions[str(session.id)] = session
+__all__ = ["router", "register_dev_call_session", "get_sip_gateway"]
+
+
+@router.post(
+    "/outgoing",
+    response_model=CallOutgoingResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Initiate Outgoing PSTN Call",
+    description="Creates a call session, mints App-room token, and originates PSTN SIP leg if configured.",
+)
+async def create_outgoing_call(
+    payload: CallSessionCreate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    current_device: AppDevice = Depends(get_current_device),
+    db: Session | None = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    sip_gateway: LiveKitSipGateway = Depends(get_sip_gateway),
+) -> CallOutgoingResponse:
+    return await initiate_outgoing_call(
+        payload=payload,
+        idempotency_key=idempotency_key,
+        device=current_device,
+        db=db,
+        settings=settings,
+        sip_gateway=sip_gateway,
+    )
+
+
+@router.get(
+    "/{call_id}",
+    response_model=CallSessionResponse,
+    summary="Get Call Session State",
+    description="Fetches authoritative call lifecycle state for the owning device.",
+)
+def get_call_session(
+    call_id: uuid.UUID,
+    current_device: AppDevice = Depends(get_current_device),
+    db: Session | None = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> CallSessionResponse:
+    session = load_owned_session(session_id=call_id, device=current_device, db=db, settings=settings)
+    return CallSessionResponse.model_validate(session)
+
+
+@router.post(
+    "/{call_id}/mode",
+    response_model=CallActionResponse,
+    summary="Update Call Translation Mode",
+    description="Toggles passthrough vs translated mode after PSTN consent confirmation.",
+)
+def update_call_mode(
+    call_id: uuid.UUID,
+    payload: CallModeUpdateRequest,
+    current_device: AppDevice = Depends(get_current_device),
+    db: Session | None = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> CallActionResponse:
+    session = load_owned_session(session_id=call_id, device=current_device, db=db, settings=settings)
+    return change_call_mode(session=session, req=payload, db=db)
+
+
+@router.post(
+    "/{call_id}/accept",
+    response_model=CallActionResponse,
+    summary="Accept Incoming Call",
+    description="Accepts a waiting incoming call in passthrough mode and issues App room token.",
+)
+async def accept_incoming(
+    call_id: uuid.UUID,
+    current_device: AppDevice = Depends(get_current_device),
+    db: Session | None = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> CallActionResponse:
+    session = load_owned_session(session_id=call_id, device=current_device, db=db, settings=settings)
+    return await accept_call_session(session=session, device=current_device, db=db, settings=settings)
+
+
+@router.post(
+    "/{call_id}/decline",
+    response_model=CallActionResponse,
+    summary="Decline Incoming Call",
+    description="Declines a pending incoming call and cleans up SIP/LiveKit rooms.",
+)
+async def decline_incoming(
+    call_id: uuid.UUID,
+    current_device: AppDevice = Depends(get_current_device),
+    db: Session | None = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    sip_gateway: LiveKitSipGateway = Depends(get_sip_gateway),
+) -> CallActionResponse:
+    session = load_owned_session(session_id=call_id, device=current_device, db=db, settings=settings)
+    return await decline_or_end_call(
+        session=session,
+        req=CallEndRequest(reason="app_declined"),
+        db=db,
+        sip_gateway=sip_gateway,
+        is_decline=True,
+    )
+
+
+@router.post(
+    "/{call_id}/end",
+    response_model=CallActionResponse,
+    summary="End Call Session",
+    description="Idempotently terminates a call session and closes both LiveKit rooms and SIP leg.",
+)
+async def end_call(
+    call_id: uuid.UUID,
+    payload: CallEndRequest | None = None,
+    current_device: AppDevice = Depends(get_current_device),
+    db: Session | None = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    sip_gateway: LiveKitSipGateway = Depends(get_sip_gateway),
+) -> CallActionResponse:
+    session = load_owned_session(session_id=call_id, device=current_device, db=db, settings=settings)
+    return await decline_or_end_call(
+        session=session,
+        req=payload or CallEndRequest(),
+        db=db,
+        sip_gateway=sip_gateway,
+        is_decline=False,
+    )
 
 
 @router.post(
@@ -45,72 +185,27 @@ def get_call_room_token(
 ) -> CallTokenResponse:
     """
     Issues a LiveKit room token for the caller.
-    - Strictly checks that the requested call_session_id exists (404 if not found).
-    - Strictly checks that the requested call_session_id belongs to current_device.id (403 if cross-device).
-    - Checks that the session has not already terminated (410 Gone).
+    - Strictly checks that the requested call_session_id exists (404) and belongs to current_device (403).
+    - Checks terminal status matching DB check constraints ('ended', 'failed', 'expired') -> 410 Gone.
     - Strictly scopes the token to the isolated App room (tb-call-{session_id}-app).
-    - Never issues credentials for the PSTN room or administrative functions.
     """
-    session_id_str = str(payload.call_session_id)
-    session: CallSession | None = None
+    session = load_owned_session(
+        session_id=payload.call_session_id,
+        device=current_device,
+        db=db,
+        settings=settings,
+    )
 
-    # Verify session existence and ownership
-    if db is not None:
-        stmt = select(CallSession).where(CallSession.id == payload.call_session_id)
-        session = db.scalars(stmt).first()
-
-    # In development mode, check dev session store if not found in db
-    if session is None and settings.ENVIRONMENT == "development":
-        session = _dev_sessions.get(session_id_str)
-
-    if session is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Call session '{session_id_str}' not found",
-        )
-
-    if str(session.device_id) != str(current_device.id):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied: Cannot access token for a call belonging to another device",
-        )
-
-    # Check terminal state
-    if session.status in ("ended", "failed", "cancelled", "completed"):
+    if session.status in TERMINAL_CALL_STATUSES:
         raise HTTPException(
             status_code=status.HTTP_410_GONE,
-            detail=f"Call session '{session_id_str}' has already terminated ({session.status})",
+            detail=f"Call session '{payload.call_session_id}' has already terminated ({session.status})",
         )
-
-    # Resolve LiveKit credentials
-    livekit_url = settings.LIVEKIT_URL or "wss://livekit.talkbridge.internal"
-    api_key = settings.LIVEKIT_API_KEY
-    api_secret = settings.LIVEKIT_API_SECRET
-
-    if not api_key or not api_secret:
-        if settings.is_production:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="LiveKit media service credentials are not configured",
-            )
-        # Use development fallback credentials (32-byte secret for RFC 7518 compliance)
-        api_key = "talkbridge-dev-key"
-        api_secret = get_device_secret(settings)
 
     try:
-        room_name, token = generate_app_room_token(
-            api_key=api_key,
-            api_secret=api_secret,
-            session_id=payload.call_session_id,
-            device_id=current_device.id,
-            display_name=current_device.display_name,
-        )
-        return CallTokenResponse(
-            server_url=livekit_url,
-            room_name=room_name,
-            token=token,
-            expires_in=900,
-        )
+        return resolve_app_room_token(session=session, device=current_device, settings=settings)
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.exception("Failed to generate LiveKit token: %s", exc)
         raise HTTPException(
