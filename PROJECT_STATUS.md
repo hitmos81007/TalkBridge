@@ -1,8 +1,8 @@
 # TalkBridge Project Status
 
 **Current Date:** 2026-11-25  
-**Current Phase:** Phase 3 — LiveKit Android Media (Hours 19–24)  
-**Overall Status:** GREEN (Phase 3 Complete — All Hours 1–24 Milestones Verified & Pushed)
+**Current Phase:** Phase 4 — Exotel/LiveKit PSTN & Telephony Control Plane (Hours 25–30)  
+**Overall Status:** AMBER / PARTIAL (Code & Offline Verification PASS through Sprint 4 Checkpoints 1–4; Live Exotel SIP & Physical PSTN Testing BLOCKED BY PROVIDER — Trial account lacks Dynamic SIP v2 entitlement)
 
 ---
 
@@ -13,8 +13,8 @@
 | Phase 1 | Setup and Provider Gate | 1–6 | **COMPLETE** | Hour 6 |
 | **Phase 2** | **App/Backend Foundation** | **7–18** | **COMPLETE** | **Hour 18** |
 | **Phase 3** | **LiveKit Android Media** | **19–24** | **COMPLETE** | **Hour 24** |
-| Phase 4 | Exotel/LiveKit PSTN | 25–30 | PENDING | Hour 30 |
-| Phase 5 | Call Control & Isolated Worker | 31–42 | PENDING | Hour 42 |
+| **Phase 4** | **Exotel/LiveKit PSTN** | **25–30** | **PARTIAL (Blocked by Exotel SIP entitlement; Code & Bridge Complete)** | **Hour 30** |
+| Phase 5 | Call Control & Isolated Worker | 31–42 | **ACCELERATED IN PROGRESS** (Control plane, webhooks & two-room passthrough bridge implemented) | Hour 42 |
 | Phase 6 | Real-Time AI Pipeline | 43–66 | PENDING | Hour 66 |
 | Phase 7 | Outgoing App Call | 67–72 | PENDING | Hour 72 |
 | Phase 8 | Incoming DID Call | 73–84 | PENDING | Hour 84 |
@@ -158,12 +158,21 @@
   - Static analysis: `flutter analyze` reports `No issues found!` (0 errors, 0 warnings, 0 lints).
   - Android debug APK compiled successfully: `apps/mobile/build/app/outputs/flutter-apk/app-debug.apk` (228 MB, 102.1s).
   - Committed (`842cde7`) and pushed to `origin/main`.
+- [x] **Task 4.1 (Sprint 4 Checkpoints 1–4 - Hours 25–30):** Exotel SIP Gateway, Call Control Plane, Verified Webhooks & Two-Room Passthrough Bridge:
+  - Exotel gateway (`app/services/exotel_service.py`) & LiveKit SIP gateway (`app/services/livekit_service.py`) with strict config validation, timeouts, and Trial-account missing-entitlement detection.
+  - Authenticated PSTN call control plane (`POST /v1/calls/outgoing`, `GET /v1/calls/{id}`, `POST /v1/calls/{id}/accept|decline|mode|end`) with E.164 validation, allowlist, rate limit, single-active-call invariant, and `Idempotency-Key` replay protection.
+  - Terminal status alignment in `/v1/calls/token`: fixed invalid `cancelled`/`completed` check to match PostgreSQL constraint (`ended`, `failed`, `expired`).
+  - Verified webhook ingestion (`POST /v1/webhooks/livekit` via JWT/SHA-256 `WebhookReceiver`, `POST /v1/webhooks/exotel` via shared token + HTTPS enforcement), replay guards, deduplication, and terminal-state protection.
+  - Python two-room passthrough bridge worker (`services/worker/` with `livekit==1.3.0`) enforcing `-app` / `-pstn` room isolation, echo prevention, fail-closed `TRANSLATED` guard, and clean teardown.
+  - 74 backend unit tests + 6 live PostgreSQL integration tests passing; 10 worker tests passing; 123 Flutter tests passing (`flutter analyze` clean).
+  - Committed (`423d98d`, `9e0e0ca`, `83aa83b`, `d589849`) and pushed to `origin/main`.
 
 ---
 
-## 3. Pending Milestones in Phase 3
+## 3. Pending Milestones & Blockers in Phase 4
 
-- **None** — Phase 3 (Hours 19–24) is **100% COMPLETE**.
+- [ ] **Exotel Dynamic SIP Trunk Provisioning:** Exotel account is `Trial` (`api.exotel.com`) and rejects `/v2/accounts/{sid}/trunks` with HTTP 400 (`Exotel API Version v2 not supported`). Requires KYC upgrade / Dynamic SIP enablement & LiveKit inbound/outbound SIP trunk provisioning.
+- [ ] **Live Inbound/Outbound PSTN Smoke Call & Android Device Audio Test:** Pending Exotel SIP entitlement, public HTTPS webhook endpoint (`APP_BASE_URL`), and physical Android device connection.
 
 ---
 
@@ -171,14 +180,16 @@
 
 | Provider | Requirement | Blocker Status | Mitigation |
 |---|---|---|---|
-| **Exotel** | KYC verification, Exophone DID, SIP trunk | **Pending User Submission** (3–10 day turnaround) | Build Flutter UI, FastAPI, local DB, and WebRTC mock audio independently while waiting. |
-| **LiveKit Cloud** | Project URL, API Key & API Secret | **VERIFIED LIVE (PASS)** | Live backend token generation verified against live credentials; mobile client connection service operational. |
-| **Sarvam AI** | API key with Saaras v4, Mayura, Bulbul | **VERIFIED LIVE (PASS)** | Production-ready for pipeline worker integration. |
+| **Exotel** | KYC verification, Exophone DID, Dynamic SIP v2 trunk | **BLOCKED BY PROVIDER (Trial Account)** — HTTP 400 on `/v2/.../trunks`; 1 Exophone detected | `ExotelGateway`, `CallSessionService`, and `FakeExotelGateway` allow full offline development and testing while awaiting upgrade. |
+| **LiveKit Cloud** | Project URL, API Key, API Secret, SIP Trunks | **API VERIFIED / TRUNKS UNPROVISIONED (0 trunks)** | Room & SIP inspection APIs pass; outbound/inbound trunks & dispatch rules pending Exotel SIP details. |
+| **Sarvam AI** | API key with Saaras v4, Mayura, Bulbul | **VERIFIED LIVE (PASS)** | Ready for Phase 6 interpreter integration in `services/worker/`. |
 | **Firebase** | FCM project & `google-services.json` | **Configured & Verified** | Project `talkbridge-app-9414b` verified with package `com.talkbridge.prototype`; `.gitignore` enforced. |
 
 ---
 
 ## 5. Next Immediate Action
 
-Awaiting user review and approval to proceed to:
-- **Phase 4: Exotel SIP Trunking, PSTN Room Gateway & Telephony Signaling (Hours 25–30)**
+Awaiting user review and provider action before next sprint:
+1. Enable **Exotel Dynamic SIP Trunking v2** + obtain SIP credentials & configure `EXOTEL_DID_E164`, `EXOTEL_WEBHOOK_TOKEN`, `LIVEKIT_SIP_INBOUND_TRUNK_ID`, `LIVEKIT_SIP_OUTBOUND_TRUNK_ID`.
+2. Connect a physical Android handset via USB debugging (`adb devices`) and deploy/expose a public HTTPS URL (`APP_BASE_URL`) for live webhook delivery.
+3. Upon user approval, proceed to **Phase 6: Real-Time Sarvam STT → Translation → TTS Pipeline Integration** inside `services/worker/`.

@@ -639,3 +639,46 @@ This document tracks all implementation steps, test executions, commands, and op
    - Android debug APK compiled successfully: `apps/mobile/build/app/outputs/flutter-apk/app-debug.apk` (228 MB, 102.1s).
 
 ---
+
+
+## Task 4.1 (Sprint 4 Checkpoints 1–4): Exotel SIP Gateway, PSTN Call Control Plane, Verified Webhooks & Two-Room Passthrough Bridge (Hours 25–30)
+
+- **Date:** 2026-11-25
+- **Status:** PARTIAL (Offline Checkpoints 1–4, LiveKit Cloud SIP inspection, PostgreSQL integration tests, backend/worker/Flutter suites ALL PASS; Live PSTN dialing & Exotel Dynamic SIP Trunking BLOCKED BY PROVIDER — Exotel account is `Trial` without Dynamic SIP v2 entitlement; Physical Android audio testing PENDING device attachment)
+- **Phase:** Phase 4 & 5 Foundations - Exotel/LiveKit PSTN & Isolated Bridge (Hours 25–30)
+- **Commits:**
+  - `423d98d` (`feat(telephony): add Exotel SIP gateway configuration`)
+  - `9e0e0ca` (`feat(calling): implement authenticated PSTN call sessions`)
+  - `83aa83b` (`feat(webhooks): implement verified telephony lifecycle events`)
+  - `d589849` (`feat(worker): add isolated two-room passthrough audio bridge`)
+
+### Provider Readiness Findings (Read-Only Probe):
+1. **LiveKit Cloud Telephony:** API active and accessible (`RoomService` & `SIPService` operational; 0 inbound trunks, 0 outbound trunks, 0 dispatch rules currently provisioned; `LIVEKIT_SIP_INBOUND_TRUNK_ID` and `LIVEKIT_SIP_OUTBOUND_TRUNK_ID` unset).
+2. **Exotel Account:** Active on `api.exotel.com` cluster (`Type: Trial`), 1 voice-capable Exophone detected (`+91804...`), `EXOTEL_DID_E164` / `EXOTEL_SIP_*` unset in `.env`. Probing `GET /v2/accounts/{sid}/trunks` returns HTTP `400` (`Exotel API Version v2 not supported. Contact Exotel for details.`). No invented trunk IDs or billable test calls were executed.
+
+### Changes Made:
+1. **Checkpoint 1 — Exotel & LiveKit SIP Gateways (`services/backend/app/services/`):**
+   - Created `exotel_service.py`: `ExotelSipConfig` strict Pydantic validation, `ExotelErrorCategory`, `HttpExotelGateway` (bounded connect/read timeouts, HTTPS Basic auth, missing-entitlement detection on 400/403), `FakeExotelGateway`, and sanitized diagnostics.
+   - Extended `livekit_service.py`: `LiveKitSipGateway` interface (`LiveKitCloudSipGateway` + `FakeLiveKitSipGateway`) enforcing that `create_outbound_sip_participant` targets `-pstn` rooms only and mobile client tokens target `-app` rooms only.
+   - Added SIP, webhook, allowlist (`DEMO_ALLOWED_DESTINATIONS`), timeout, and rate-limit fields to `Settings` (`app/core/config.py`) and `.env.example`, redacting secrets in `safe_summary()`.
+   - Promoted `httpx>=0.27.0` to runtime dependencies in `pyproject.toml`.
+2. **Checkpoint 2 — Real Call Session Control Plane (`services/backend/app/services/call_session_service.py`, `app/api/routes/calls.py`, `app/schemas/call.py`):**
+   - Implemented `POST /v1/calls/outgoing` with E.164 validation, `DEMO_ALLOWED_DESTINATIONS` allowlist enforcement, per-device rate limiting, single-active-call invariant, and `Idempotency-Key` replay prevention so client retries never trigger duplicate billable SIP attempts.
+   - Implemented `GET /v1/calls/{call_id}`, `POST /v1/calls/{call_id}/accept`, `POST /v1/calls/{call_id}/decline`, `POST /v1/calls/{call_id}/mode` (requires active call + consent notice confirmation), and idempotent `POST /v1/calls/{call_id}/end` (tearing down SIP participant and both LiveKit rooms).
+   - Fixed Security Audit terminal status bug in `/v1/calls/token`: replaced invalid `("ended", "failed", "cancelled", "completed")` check with PostgreSQL-constrained `TERMINAL_CALL_STATUSES` (`ended`, `failed`, `expired`).
+   - Verified calls never transition to `active` merely upon `CreateSIPParticipant` return; session stays `connecting` until authoritative signalling confirms PSTN answer.
+3. **Checkpoint 3 — Verified Telephony Webhooks (`services/backend/app/services/webhook_service.py`, `app/api/routes/webhooks.py`, `app/schemas/webhook.py`):**
+   - Implemented `POST /v1/webhooks/livekit` using `livekit.api.TokenVerifier` + `WebhookReceiver` (JWT signature + SHA-256 raw body verification), 5-minute timestamp replay protection, `webhook_events` deduplication, `sip.callStatus` (`dialing`/`ringing`/`active`/`hangup`) lifecycle updates, and terminal-state protection.
+   - Implemented `POST /v1/webhooks/exotel` using documented shared-token auth (`EXOTEL_WEBHOOK_TOKEN` via Bearer/Basic/Header/Query constant-time check), HTTPS enforcement outside development, fail-closed `503` when unconfigured, Exotel-to-DB status mapping (`completed -> ended`, `busy/no-answer/failed -> failed`), and sanitized `payload_hash` auditing (no audio/transcripts/credentials persisted).
+4. **Checkpoint 4 — Isolated Two-Room Passthrough Audio Bridge (`services/worker/`):**
+   - Created `services/worker/pyproject.toml` (`livekit==1.3.0`, `livekit-api==2.0.1`, `numpy`, `pytest`, `ruff`) and `uv.lock`.
+   - Implemented `app/config.py`, `app/audio_utils.py` (in-memory stereo-to-mono downmix, linear resampling, 20ms PCM chunking), `app/bridge.py` (`TwoRoomPassthroughBridge`, `LiveKitRoomEndpoint`, `FakeRoomEndpoint`), and `app/main.py`.
+   - Enforced separate worker connections & scoped tokens for `tb-call-{id}-app` and `tb-call-{id}-pstn`, authorized track filtering, self-echo prevention, fail-closed muting when `TRANSLATED` mode is selected without Sarvam translator availability, bounded queues, zero disk/transcript persistence, and clean hang-up teardown.
+
+### Verification & Test Results:
+- **Backend:** `ruff check .` (0 issues), `ruff format --check .` (48 files clean), `pytest -m "not integration"` (**74/74 passed** in 124.42s), `pytest -m integration` (**6/6 live PostgreSQL tests passed** in 12.42s).
+- **Worker:** `ruff check .` (0 issues), `ruff format --check .` (7 files clean), `pytest -v` (**10/10 passed** in 1.25s).
+- **Mobile:** `flutter analyze` (`No issues found!` in 21.3s), `flutter test --no-pub` (**123/123 passed** in 14s); existing debug APK (`228,197,026` bytes) preserved since no mobile files changed.
+- **Physical Android & Real PSTN Call:** `flutter devices` shows no attached Android device (`PENDING`); real PSTN calls `BLOCKED BY PROVIDER` pending Exotel Dynamic SIP v2 enablement & KYC/trunk provisioning.
+
+---
