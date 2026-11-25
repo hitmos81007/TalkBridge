@@ -48,12 +48,27 @@ class Settings(BaseSettings):
     LIVEKIT_SIP_INBOUND_TRUNK_ID: str | None = None
     LIVEKIT_SIP_OUTBOUND_TRUNK_ID: str | None = None
 
-    # Exotel Telephony (Future Roadmap Milestone 4)
+    # Exotel Telephony (Sprint 4 - Hours 25-30)
     EXOTEL_ACCOUNT_SID: str | None = None
     EXOTEL_API_KEY: str | None = None
     EXOTEL_API_TOKEN: str | None = None
+    EXOTEL_API_HOST: str = "api.exotel.com"
     EXOTEL_SUB_DOMAIN: str | None = None
     EXOTEL_DID_E164: str | None = None
+    EXOTEL_TRUNK_SID: str | None = None
+    EXOTEL_SIP_HOST: str | None = None
+    EXOTEL_SIP_PORT: int = 5060
+    EXOTEL_SIP_TRANSPORT: str = "tcp"
+    EXOTEL_SIP_USERNAME: str | None = None
+    EXOTEL_SIP_PASSWORD: str | None = None
+    EXOTEL_WEBHOOK_TOKEN: str | None = None
+
+    # Calling Policy & Limits
+    APP_BASE_URL: str | None = None
+    DEMO_ALLOWED_DESTINATIONS: str = ""
+    INBOUND_RING_TIMEOUT_SECONDS: int = 30
+    CALL_MAX_DURATION_SECONDS: int = 600
+    CALL_OUTGOING_RATE_LIMIT_PER_MINUTE: int = 5
 
     # Firebase Cloud Messaging (Future Roadmap Milestone 8)
     FIREBASE_PROJECT_ID: str | None = None
@@ -67,6 +82,10 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         return self.ENVIRONMENT.lower() == "production"
 
+    def allowed_destinations_list(self) -> list[str]:
+        """Returns normalized E.164 numbers allowed for demo outbound dialing."""
+        return [item.strip() for item in self.DEMO_ALLOWED_DESTINATIONS.split(",") if item.strip()]
+
     def safe_summary(self) -> dict[str, Any]:
         """
         Returns a sanitized dictionary of settings suitable for logging,
@@ -77,6 +96,8 @@ class Settings(BaseSettings):
             "LIVEKIT_API_SECRET",
             "EXOTEL_API_KEY",
             "EXOTEL_API_TOKEN",
+            "EXOTEL_SIP_PASSWORD",
+            "EXOTEL_WEBHOOK_TOKEN",
             "FCM_SERVICE_ACCOUNT_JSON",
             "DEVICE_AUTH_SECRET",
         }
