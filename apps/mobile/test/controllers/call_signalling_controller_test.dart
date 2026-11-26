@@ -5,6 +5,7 @@ import 'package:talkbridge/controllers/call_controller.dart';
 import 'package:talkbridge/controllers/call_signalling_controller.dart';
 import 'package:talkbridge/controllers/device_controller.dart';
 import 'package:talkbridge/controllers/preferences_controller.dart';
+import 'package:talkbridge/models/call_state.dart';
 import 'package:talkbridge/models/device_identity.dart';
 import 'package:talkbridge/models/incoming_call_payload.dart';
 import 'package:talkbridge/models/language_preferences.dart';
@@ -188,6 +189,63 @@ void main() {
 
       expect(find.byType(ActiveCallScreen), findsOneWidget);
       expect(fakeLiveKit.isConnected, isTrue);
+    });
+
+    testWidgets('Incoming Regular Number DID session polls, displays banner, accepts to ActiveCallScreen', (tester) async {
+      final prefsRepo = FakePreferencesRepository(
+        initialPreferences: const LanguagePreferences(onboardingCompleted: true),
+      );
+      final prefsController = PreferencesController(repository: prefsRepo);
+      await prefsController.load();
+
+      fakeCallService.incomingPstnCalls = [
+        const BackendCallSessionDto(
+          id: 'pstn-in-101',
+          callType: 'regular_number',
+          direction: 'incoming',
+          status: 'waiting_for_app',
+          mode: 'passthrough',
+          myLanguage: 'ta-IN',
+          otherLanguage: 'te-IN',
+          calleeE164: '+919876543210',
+          workerStatus: 'idle',
+        ),
+      ];
+
+      await tester.pumpWidget(
+        TalkBridgeApp(
+          permissionService: fakePermissionService,
+          preferencesController: prefsController,
+          deviceController: deviceController,
+          callController: callController,
+          callService: fakeCallService,
+          notificationService: fakeNotif,
+          liveKitService: fakeLiveKit,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Trigger incoming push/refresh to poll /v1/calls/incoming/pending
+      fakeNotif.simulateIncomingCall(
+        IncomingCallPayload(
+          callSessionId: 'pstn-in-101',
+          callType: 'regular_number',
+          callerE164: '+919876543210',
+          sourceLanguage: 'ta-IN',
+          targetLanguage: 'te-IN',
+          timestamp: DateTime.now(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Incoming Regular Number Call (+919876543210)'), findsOneWidget);
+
+      await tester.tap(find.text('Accept'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ActiveCallScreen), findsOneWidget);
+      expect(fakeLiveKit.isConnected, isTrue);
+      expect(callController.callType, CallType.regularNumber);
     });
   });
 }

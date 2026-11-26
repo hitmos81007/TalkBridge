@@ -161,6 +161,17 @@ class PendingInvitationsDto {
   });
 }
 
+/// Result returned when recipient accepts an incoming Mode B Regular Number DID call.
+class PstnAcceptResultDto {
+  final BackendCallSessionDto session;
+  final CallTokenDto? appRoomToken;
+
+  const PstnAcceptResultDto({
+    required this.session,
+    this.appRoomToken,
+  });
+}
+
 /// Combined consent verification result.
 class InternetConsentDto {
   final BackendCallSessionDto session;
@@ -223,6 +234,11 @@ abstract class CallService {
   });
 
   Future<void> endDualCall({required String callId, required String callType});
+
+  // Mode B: Incoming PSTN DID call polling & accept with token
+  Future<List<BackendCallSessionDto>> fetchPendingIncomingPstnCalls();
+
+  Future<PstnAcceptResultDto> acceptIncomingPstnCall(String callId);
 }
 
 /// Honest production fallback before backend/telephony endpoints are wired.
@@ -266,6 +282,13 @@ class UnavailableCallService implements CallService {
   Future<PendingInvitationsDto> fetchPendingInvitations() async => const PendingInvitationsDto();
 
   @override
+  Future<List<BackendCallSessionDto>> fetchPendingIncomingPstnCalls() async => const [];
+
+  @override
+  Future<PstnAcceptResultDto> acceptIncomingPstnCall(String callId) async =>
+      throw UnsupportedError(_unimplementedMessage);
+
+  @override
   Future<InternetAcceptResultDto> acceptInternetInvitation(String invitationId) async =>
       throw UnsupportedError(_unimplementedMessage);
 
@@ -307,6 +330,7 @@ class FakeCallService implements CallService {
   bool shouldFail = false;
   String failureReason = 'Simulated network failure';
   List<CallInvitationDto> incomingInvitations = [];
+  List<BackendCallSessionDto> incomingPstnCalls = [];
   bool requireDualConsentSuccess = true;
   bool workerReady = true;
 
@@ -407,6 +431,43 @@ class FakeCallService implements CallService {
   @override
   Future<PendingInvitationsDto> fetchPendingInvitations() async {
     return PendingInvitationsDto(incoming: incomingInvitations);
+  }
+
+  @override
+  Future<List<BackendCallSessionDto>> fetchPendingIncomingPstnCalls() async {
+    return incomingPstnCalls;
+  }
+
+  @override
+  Future<PstnAcceptResultDto> acceptIncomingPstnCall(String callId) async {
+    if (shouldFail) {
+      throw CallServiceException(503, failureReason);
+    }
+    final sess = BackendCallSessionDto(
+      id: callId,
+      callType: 'regular_number',
+      direction: 'incoming',
+      status: 'connecting',
+      mode: 'passthrough',
+      myLanguage: 'ta-IN',
+      otherLanguage: 'te-IN',
+      workerStatus: workerReady ? 'ready' : 'starting',
+    );
+    controller.acceptIncomingCall();
+    controller.syncFromBackend(
+      backendStatus: sess.status,
+      mode: sess.mode,
+      isWorkerReady: workerReady,
+    );
+    return PstnAcceptResultDto(
+      session: sess,
+      appRoomToken: const CallTokenDto(
+        serverUrl: 'wss://fake.livekit.local',
+        roomName: 'tb-call-fake-app',
+        token: 'fake-regular-app-token',
+        expiresIn: 900,
+      ),
+    );
   }
 
   @override

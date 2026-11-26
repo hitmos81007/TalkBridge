@@ -19,7 +19,7 @@ class HttpCallService implements CallService {
     this.client,
   }) : baseUrl = baseUrl ?? AppConfig.apiBaseUrl;
 
-  Future<Map<String, dynamic>> _request(
+  Future<dynamic> _requestAny(
     String method,
     String path, {
     Map<String, dynamic>? body,
@@ -45,16 +45,15 @@ class HttpCallService implements CallService {
 
       final resp = await req.close();
       final respBody = await resp.transform(utf8.decoder).join();
-      final decoded = respBody.trim().isNotEmpty
-          ? jsonDecode(respBody) as Map<String, dynamic>
-          : <String, dynamic>{};
+      final decoded = respBody.trim().isNotEmpty ? jsonDecode(respBody) : <String, dynamic>{};
 
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
         return decoded;
       }
 
-      final detail = decoded['detail']?.toString() ??
-          decoded['error']?['message']?.toString() ??
+      final errMap = decoded is Map<String, dynamic> ? decoded : const <String, dynamic>{};
+      final detail = errMap['detail']?.toString() ??
+          errMap['error']?['message']?.toString() ??
           'Call request failed (${resp.statusCode})';
       throw CallServiceException(resp.statusCode, detail);
     } on CallServiceException {
@@ -68,6 +67,19 @@ class HttpCallService implements CallService {
         effectiveClient.close();
       }
     }
+  }
+
+  Future<Map<String, dynamic>> _request(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    Map<String, String>? extraHeaders,
+  }) async {
+    final decoded = await _requestAny(method, path, body: body, extraHeaders: extraHeaders);
+    if (decoded is Map<String, dynamic>) {
+      return decoded;
+    }
+    return <String, dynamic>{};
   }
 
   @override
@@ -117,8 +129,39 @@ class HttpCallService implements CallService {
 
   @override
   Future<void> acceptIncomingCall(String callId) async {
-    await _request('POST', '/v1/calls/$callId/accept');
+    await acceptIncomingPstnCall(callId);
+  }
+
+  @override
+  Future<List<BackendCallSessionDto>> fetchPendingIncomingPstnCalls() async {
+    final decoded = await _requestAny('GET', '/v1/calls/incoming/pending');
+    if (decoded is! List<dynamic>) return const [];
+    return decoded
+        .whereType<Map<String, dynamic>>()
+        .map(BackendCallSessionDto.fromMap)
+        .toList();
+  }
+
+  @override
+  Future<PstnAcceptResultDto> acceptIncomingPstnCall(String callId) async {
+    final data = await _request('POST', '/v1/calls/$callId/accept');
+    final session = BackendCallSessionDto.fromMap(data['session'] as Map<String, dynamic>);
+    final tok = data['app_room_token'] != null
+        ? CallTokenDto.fromMap(data['app_room_token'] as Map<String, dynamic>)
+        : null;
     controller?.acceptIncomingCall();
+    if (tok != null) {
+      controller?.onRoomTokenIssued(serverUrl: tok.serverUrl, roomToken: tok.token);
+    }
+    controller?.syncFromBackend(
+      backendStatus: session.status,
+      mode: session.mode,
+      isWorkerReady: session.workerStatus == 'ready',
+      callerConsented: session.callerConsented,
+      peerConsented: session.peerConsented,
+      endReason: session.endReason,
+    );
+    return PstnAcceptResultDto(session: session, appRoomToken: tok);
   }
 
   @override

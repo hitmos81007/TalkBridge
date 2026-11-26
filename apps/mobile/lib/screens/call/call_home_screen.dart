@@ -325,6 +325,61 @@ class _CallHomeScreenState extends State<CallHomeScreen> {
     sig?.clearInvitation(inv.id);
   }
 
+  Future<void> _onAcceptIncomingPstnCall(BackendCallSessionDto sess) async {
+    final svc = widget.callService;
+    final ctrl = widget.callController;
+    final sig = widget.signallingController;
+    if (svc == null || ctrl == null) return;
+
+    setState(() => _isBusy = true);
+    try {
+      ctrl.onIncomingCall(
+        callId: sess.id,
+        callerNumber: sess.calleeE164 ?? 'Regular Phone Caller',
+        myLanguage: sess.myLanguage,
+        otherLanguage: sess.otherLanguage,
+      );
+      final accepted = await svc.acceptIncomingPstnCall(sess.id);
+      sig?.clearPstnCall(sess.id);
+      if (accepted.appRoomToken != null) {
+        ctrl.onRoomTokenIssued(
+          serverUrl: accepted.appRoomToken!.serverUrl,
+          roomToken: accepted.appRoomToken!.token,
+        );
+      }
+      ctrl.syncFromBackend(
+        backendStatus: accepted.session.status,
+        mode: accepted.session.mode,
+        isWorkerReady: accepted.session.workerStatus == 'ready',
+        callerConsented: accepted.session.callerConsented,
+        peerConsented: accepted.session.peerConsented,
+        endReason: accepted.session.endReason,
+      );
+      if (mounted) {
+        _openActiveCallScreen();
+      }
+    } on CallServiceException catch (e) {
+      sig?.clearPstnCall(sess.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message), backgroundColor: AppColors.danger),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _onDeclineIncomingPstnCall(BackendCallSessionDto sess) async {
+    final svc = widget.callService;
+    final sig = widget.signallingController;
+    if (svc == null) return;
+    try {
+      await svc.rejectIncomingCall(sess.id);
+    } catch (_) {}
+    sig?.clearPstnCall(sess.id);
+  }
+
   @override
   Widget build(BuildContext context) {
     final prefs = PreferencesScope.of(context);
@@ -341,73 +396,141 @@ class _CallHomeScreenState extends State<CallHomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Live Incoming Internet Call Alert Banner (when pending invite received via FCM/poll)
+              // Live Incoming Call Alert Banners (Mode A Internet + Mode B Regular Number DID)
               if (sig != null)
                 ListenableBuilder(
                   listenable: sig,
                   builder: (context, _) {
                     final incoming = sig.latestIncomingInvitation;
-                    if (incoming == null) return const SizedBox.shrink();
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 16),
-                      color: AppColors.raisedSurface,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: const BorderSide(color: AppColors.translationActive, width: 1.5),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(Icons.ring_volume, color: AppColors.translationActive, size: 20),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Incoming Internet Call from ${incoming.callerDisplayName ?? "TalkBridge User"}',
-                                    style: const TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppColors.textPrimary,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                    final incomingPstn = sig.latestIncomingPstnCall;
+                    if (incoming == null && incomingPstn == null) return const SizedBox.shrink();
+                    return Column(
+                      children: [
+                        if (incoming != null)
+                          Card(
+                            margin: const EdgeInsets.only(bottom: 16),
+                            color: AppColors.raisedSurface,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              side: const BorderSide(color: AppColors.translationActive, width: 1.5),
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Languages: ${incoming.callerOtherLanguage} ↔ ${incoming.callerMyLanguage}',
-                              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: OutlinedButton.icon(
-                                    onPressed: _isBusy ? null : () => _onDeclineIncomingInvitation(incoming),
-                                    icon: const Icon(Icons.call_end, size: 16, color: AppColors.danger),
-                                    label: const Text('Decline', style: TextStyle(color: AppColors.danger)),
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.ring_volume, color: AppColors.translationActive, size: 20),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Incoming Internet Call from ${incoming.callerDisplayName ?? "TalkBridge User"}',
+                                          style: const TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.bold,
+                                            color: AppColors.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: ElevatedButton.icon(
-                                    onPressed: _isBusy ? null : () => _onAcceptIncomingInvitation(incoming),
-                                    icon: const Icon(Icons.call, size: 16),
-                                    label: const Text('Accept'),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppColors.translationActive,
-                                      foregroundColor: Colors.black,
-                                    ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Languages: ${incoming.callerOtherLanguage} ↔ ${incoming.callerMyLanguage}',
+                                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(height: 12),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: OutlinedButton.icon(
+                                          onPressed: _isBusy ? null : () => _onDeclineIncomingInvitation(incoming),
+                                          icon: const Icon(Icons.call_end, size: 16, color: AppColors.danger),
+                                          label: const Text('Decline', style: TextStyle(color: AppColors.danger)),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: ElevatedButton.icon(
+                                          onPressed: _isBusy ? null : () => _onAcceptIncomingInvitation(incoming),
+                                          icon: const Icon(Icons.call, size: 16),
+                                          label: const Text('Accept'),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: AppColors.translationActive,
+                                            foregroundColor: Colors.black,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
-                          ],
-                        ),
-                      ),
+                          ),
+                        if (incomingPstn != null)
+                          Card(
+                            margin: const EdgeInsets.only(bottom: 16),
+                            color: AppColors.raisedSurface,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              side: const BorderSide(color: AppColors.primary, width: 1.5),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.phone_in_talk, color: AppColors.primary, size: 20),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Incoming Regular Number Call (${incomingPstn.calleeE164 ?? "PSTN Caller"})',
+                                          style: const TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.bold,
+                                            color: AppColors.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Bridge Languages: ${incomingPstn.myLanguage} ↔ ${incomingPstn.otherLanguage}',
+                                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: OutlinedButton.icon(
+                                          onPressed: _isBusy ? null : () => _onDeclineIncomingPstnCall(incomingPstn),
+                                          icon: const Icon(Icons.call_end, size: 16, color: AppColors.danger),
+                                          label: const Text('Decline', style: TextStyle(color: AppColors.danger)),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: ElevatedButton.icon(
+                                          onPressed: _isBusy ? null : () => _onAcceptIncomingPstnCall(incomingPstn),
+                                          icon: const Icon(Icons.call, size: 16),
+                                          label: const Text('Accept'),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: AppColors.primary,
+                                            foregroundColor: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
                     );
                   },
                 ),

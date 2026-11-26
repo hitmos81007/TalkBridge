@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import '../controllers/device_controller.dart';
 import '../models/incoming_call_payload.dart';
 import '../services/call_service.dart';
 import '../services/notification_service.dart';
 
-/// Coordinates incoming Mode A Internet Call signalling by unifying:
+const MethodChannel _incomingNotifChannel = MethodChannel('com.talkbridge/notifications');
+
+/// Coordinates incoming Mode A (Internet Call) and Mode B (Regular Number DID) signalling by unifying:
 /// 1) FCM foreground push notifications ([NotificationService])
-/// 2) Authenticated periodic foreground polling ([CallService.fetchPendingInvitations])
-/// Filters out expired invitations automatically and syncs FCM tokens upon device registration.
+/// 2) Authenticated periodic foreground polling ([CallService.fetchPendingInvitations] + [CallService.fetchPendingIncomingPstnCalls])
+/// Filters out expired/terminated calls automatically and syncs FCM tokens upon device registration.
 class CallSignallingController extends ChangeNotifier {
   final CallService callService;
   final NotificationService notificationService;
@@ -17,7 +20,9 @@ class CallSignallingController extends ChangeNotifier {
   final bool enablePolling;
 
   List<CallInvitationDto> _incomingInvitations = const [];
+  List<BackendCallSessionDto> _incomingPstnCalls = const [];
   IncomingCallPayload? _lastPushPayload;
+  String? _notifiedCallId;
   Timer? _pollTimer;
   StreamSubscription<IncomingCallPayload>? _pushSub;
   StreamSubscription<String>? _tokenRefreshSub;
@@ -34,6 +39,9 @@ class CallSignallingController extends ChangeNotifier {
   List<CallInvitationDto> get incomingInvitations => _incomingInvitations;
   CallInvitationDto? get latestIncomingInvitation =>
       _incomingInvitations.isNotEmpty ? _incomingInvitations.first : null;
+  List<BackendCallSessionDto> get incomingPstnCalls => _incomingPstnCalls;
+  BackendCallSessionDto? get latestIncomingPstnCall =>
+      _incomingPstnCalls.isNotEmpty ? _incomingPstnCalls.first : null;
   IncomingCallPayload? get lastPushPayload => _lastPushPayload;
 
   /// Initializes notification listeners, registers/updates FCM token when registered,
@@ -74,13 +82,23 @@ class CallSignallingController extends ChangeNotifier {
     }
   }
 
-  /// Queries backend `/v1/internet-calls/invitations/pending` when registered and removes expired entries.
+  /// Queries backend for both Mode A (`/v1/internet-calls/invitations/pending`)
+  /// and Mode B (`/v1/calls/incoming/pending`) calls, pruning expired/handled entries.
   Future<void> refreshPendingInvitations() async {
     if (!deviceController.isRegistered || _isRefreshing) return;
     _isRefreshing = true;
     try {
       final dto = await callService.fetchPendingInvitations();
-      _incomingInvitations = dto.incoming.where((inv) => inv.status == 'pending' && !inv.isExpired).toList();
+      _incomingInvitations = dto.incoming
+          .where((inv) => inv.status == 'pending' && !inv.isExpired)
+          .toList();
+
+      final pstnPending = await callService.fetchPendingIncomingPstnCalls();
+      _incomingPstnCalls = pstnPending
+          .where((s) => s.status == 'waiting_for_app' || s.status == 'ringing')
+          .toList();
+
+      await _syncIncomingNotification();
       notifyListeners();
     } catch (_) {
       // Non-fatal in transient offline states; keep polling safely.
@@ -89,9 +107,80 @@ class CallSignallingController extends ChangeNotifier {
     }
   }
 
-  /// Removes a handled invitation immediately from visible alerts.
+  Future<void> _syncIncomingNotification() async {
+    final latestInternet = latestIncomingInvitation;
+    final latestPstn = latestIncomingPstnCall;
+    if (latestInternet != null) {
+      final id = latestInternet.callSessionId ?? latestInternet.id;
+      if (_notifiedCallId != id) {
+        _notifiedCallId = id;
+        await _invokeShowNotification(
+          callerName: latestInternet.callerDisplayName ?? 'TalkBridge Peer',
+          callId: id,
+          callType: 'internet',
+          invitationId: latestInternet.id,
+        );
+      }
+      return;
+    }
+    if (latestPstn != null) {
+      if (_notifiedCallId != latestPstn.id) {
+        _notifiedCallId = latestPstn.id;
+        await _invokeShowNotification(
+          callerName: latestPstn.calleeE164 ?? 'Regular Phone Caller',
+          callId: latestPstn.id,
+          callType: 'regular_number',
+        );
+      }
+      return;
+    }
+    if (_notifiedCallId != null) {
+      _notifiedCallId = null;
+      await _invokeCancelNotification();
+    }
+  }
+
+  Future<void> _invokeShowNotification({
+    required String callerName,
+    required String callId,
+    required String callType,
+    String? invitationId,
+  }) async {
+    try {
+      await _incomingNotifChannel.invokeMethod('showIncomingCallNotification', {
+        'callerName': callerName,
+        'callId': callId,
+        'callType': callType,
+        'invitationId': ?invitationId,
+      });
+    } catch (_) {
+      // Ignore MissingPluginException in unit/widget tests or non-Android hosts.
+    }
+  }
+
+  Future<void> _invokeCancelNotification() async {
+    try {
+      await _incomingNotifChannel.invokeMethod('cancelIncomingCallNotification');
+    } catch (_) {}
+  }
+
+  /// Removes a handled Mode A invitation immediately from visible alerts.
   void clearInvitation(String invitationId) {
     _incomingInvitations = _incomingInvitations.where((i) => i.id != invitationId).toList();
+    if (_incomingInvitations.isEmpty && _incomingPstnCalls.isEmpty) {
+      _notifiedCallId = null;
+      _invokeCancelNotification();
+    }
+    notifyListeners();
+  }
+
+  /// Removes a handled Mode B incoming PSTN DID call immediately from visible alerts.
+  void clearPstnCall(String callId) {
+    _incomingPstnCalls = _incomingPstnCalls.where((s) => s.id != callId).toList();
+    if (_incomingInvitations.isEmpty && _incomingPstnCalls.isEmpty) {
+      _notifiedCallId = null;
+      _invokeCancelNotification();
+    }
     notifyListeners();
   }
 
