@@ -819,3 +819,28 @@ This document tracks all implementation steps, test executions, commands, and op
   - **Worker:** `ruff check .` & `ruff format --check .` clean; `pytest -q` (**30 passed**).
   - **Backend:** `ruff check .` & `ruff format --check .` clean; `pytest -m "not integration" -q` (**89 passed**).
   - **Flutter:** `flutter analyze --no-pub` (`No issues found!`); `flutter test --no-pub` (**136 passed**).
+
+
+## 2026-11-26 — Sprint 8R: Missing PSTN Readiness Recovery + Phase 9 Corrections
+- **Status:** COMPLETE (Offline/Unit/Widget/Docker-Compose Verified; Live PSTN & Physical Device Testing Pending External Provisioning/Hardware)
+- **Changes Made:**
+  1. **Sprint 8R Recovery Audit (`SPRINT_8R_RECOVERY_AUDIT.md`):**
+     - Reconciled Roadmap Hours 1–120 against accelerated Sprints 5–8 and documented exact implementation, incomplete integration, provider-blocked, and Sprint 9 hardware items.
+  2. **PSTN Provider Readiness Diagnostics (`services/backend/app/services/pstn_readiness_service.py`, `GET /v1/calls/pstn/readiness`):**
+     - Implemented `evaluate_pstn_readiness()` reporting inbound/outbound readiness, missing requirements, Exotel trial blockers, and redacted secrets.
+  3. **Outbound & Inbound PSTN Call Lifecycle (`call_session_service.py`, `webhook_service.py`, `calls.py`):**
+     - Integrated `WorkerCoordinator.start_worker(call_type="regular_number")` in `initiate_outgoing_call()` and `accept_call_session()`, failing closed if worker startup fails.
+     - Implemented authenticated inbound DID bootstrap (`_bootstrap_inbound_pstn_session`, `_resolve_active_device_for_did`, `GET /v1/calls/incoming/pending`) rejecting unknown/inactive/ambiguous DIDs and duplicate webhooks.
+  4. **Worker-Authoritative Disclosure & Consent (`POST /v1/calls/{call_id}/pstn-disclosure`):**
+     - Enforced worker-authenticated PSTN disclosure recording before `TRANSLATED` mode activation; caller spoofing returns `401`.
+  5. **Mobile CallStyle, Transcript Privacy & Real GPS Location Share (`MainActivity.kt`, `AndroidManifest.xml`, `language_preferences.dart`, `preferences_controller.dart`, `talkbridge_app.dart`, `settings_screen.dart`, `active_call_screen.dart`):**
+     - Added native Android `CallStyle` incoming-call notification and `MethodChannel('com.talkbridge/share')`.
+     - Added `android:allowBackup="false"`, `saveLocalTranscripts` opt-in toggle in Settings, and `shouldPersistTranscripts` gate in `TalkBridgeApp`.
+     - Replaced static `My Location` Maps query with real `geolocator` GPS coordinates (`lat,lng`), one-time share sheet, and clipboard copy without persistent location storage.
+  6. **Container Security (`.dockerignore`, `Dockerfile`):**
+     - Added `.dockerignore` excluding `.env`, keystores, DBs, and build artifacts; updated `Dockerfile` with non-root `talkbridge` user and `HEALTHCHECK`.
+- **Verification Summary:**
+  - **Backend:** `ruff check .` & `ruff format --check .` clean (`61 files already formatted`); `pytest -m "not integration" -q` (**95 passed**, 6 integration deselected).
+  - **Worker:** `ruff check .` clean; `pytest -q` (**30 passed**).
+  - **Flutter:** `flutter analyze --no-pub` (`No issues found!`); `flutter test --no-pub` (**136 passed**); `flutter build apk --debug --no-pub` succeeded (`app-debug.apk` `233,059,678` bytes).
+  - **Docker:** `docker compose config` exited `0`.

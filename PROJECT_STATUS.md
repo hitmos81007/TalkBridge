@@ -204,7 +204,8 @@
 
 ## 5. Next Immediate Action
 
-Awaiting user review and provider action before next sprint:
-1. Enable **Exotel Dynamic SIP Trunking v2** + obtain SIP credentials & configure `EXOTEL_DID_E164`, `EXOTEL_SIP_*`, `EXOTEL_WEBHOOK_TOKEN`, `LIVEKIT_SIP_INBOUND_TRUNK_ID`, `LIVEKIT_SIP_OUTBOUND_TRUNK_ID`.
-2. Connect a physical Android handset via USB debugging (`adb devices`) and expose a public HTTPS webhook URL (`APP_BASE_URL`).
-3. Upon user approval, proceed to **Phase 7–8: Mobile Call Control Wiring (`POST /v1/calls/outgoing` & Mode API), Ephemeral Live Captions Panel, and Android Incoming `CallStyle` Notification Integration**.
+Awaiting user review and provider action before next sprint (Sprint 9 hardware/release):
+1. Upgrade **Exotel** from Trial and enable **Dynamic SIP Trunking v2** + obtain SIP credentials & configure `EXOTEL_DID_E164`, `EXOTEL_SIP_*`, `EXOTEL_WEBHOOK_TOKEN`, `LIVEKIT_SIP_INBOUND_TRUNK_ID`, `LIVEKIT_SIP_OUTBOUND_TRUNK_ID`.
+2. Provision **LiveKit Cloud** Inbound SIP Trunk, Dispatch Rule, and Outbound SIP Trunk pointing to Exotel edge.
+3. Configure `FCM_SERVICE_ACCOUNT_JSON` in `services/backend/.env` for live server push dispatch.
+4. Generate Android release keystore (`apps/mobile/android/key.jks` + `key.properties`) and connect two physical Android handsets (`adb devices`) for Sprint 9 live audio/PSTN/release validation.
