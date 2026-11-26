@@ -195,6 +195,7 @@ def register_device(
             # Update push token if provided
             if payload.fcm_token:
                 token_hash = hashlib.sha256(payload.fcm_token.encode("utf-8")).hexdigest()
+                token_ciphertext = encrypt_push_token(payload.fcm_token, secret)
                 push_stmt = select(DevicePushToken).where(
                     DevicePushToken.device_id == existing.id,
                     DevicePushToken.provider == "fcm",
@@ -202,6 +203,7 @@ def register_device(
                 existing_push = db.scalars(push_stmt).first()
                 if existing_push:
                     existing_push.token_hash = token_hash
+                    existing_push.token_ciphertext = token_ciphertext
                     existing_push.updated_at = now
                     existing_push.active = True
                 else:
@@ -210,6 +212,7 @@ def register_device(
                             device_id=existing.id,
                             provider="fcm",
                             token_hash=token_hash,
+                            token_ciphertext=token_ciphertext,
                             active=True,
                         )
                     )
@@ -243,11 +246,13 @@ def register_device(
             # Store push token if provided
             if payload.fcm_token:
                 token_hash = hashlib.sha256(payload.fcm_token.encode("utf-8")).hexdigest()
+                token_ciphertext = encrypt_push_token(payload.fcm_token, secret)
                 db.add(
                     DevicePushToken(
                         device_id=new_device.id,
                         provider="fcm",
                         token_hash=token_hash,
+                        token_ciphertext=token_ciphertext,
                         active=True,
                     )
                 )
