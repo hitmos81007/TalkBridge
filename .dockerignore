@@ -1,0 +1,52 @@
+# ── Secrets & credentials ─────────────────────────────────────────────────────
+.env
+*.env
+**/.env
+**/service_account*.json
+**/google-services.json
+**/GoogleService-Info.plist
+**/*.jks
+**/*.keystore
+**/key.properties
+**/secrets/
+
+# ── Python build artifacts ─────────────────────────────────────────────────────
+**/.venv
+**/venv
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/*.pyd
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+
+# ── Flutter / Android ──────────────────────────────────────────────────────────
+apps/mobile/build/
+apps/mobile/.dart_tool/
+apps/mobile/.flutter-plugins
+apps/mobile/.flutter-plugins-dependencies
+**/*.g.dart
+
+# ── Node / npm ─────────────────────────────────────────────────────────────────
+**/node_modules
+**/npm-debug.log
+
+# ── Local databases ────────────────────────────────────────────────────────────
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+
+# ── IDE and OS ─────────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+**/.DS_Store
+**/Thumbs.db
+
+# ── Git ────────────────────────────────────────────────────────────────────────
+.git/
+.gitignore
+
+# ── Docs (not needed in image) ────────────────────────────────────────────────
+TalkBridge_Vibe_Coding_Docs/
+*.md
