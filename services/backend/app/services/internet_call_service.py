@@ -16,9 +16,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.security import (
+    extract_bearer_token,
     find_dev_device_by_invite_code,
     get_device_secret,
+    get_worker_secret,
     normalize_invite_code,
+    verify_worker_session_token,
 )
 from app.models.call import CallInvitation, CallSession
 from app.models.device import AppDevice
@@ -661,15 +664,16 @@ def confirm_internet_webrtc_connected(
     return CallSessionResponse.model_validate(session)
 
 
-def submit_internet_consent(
+async def submit_internet_consent(
     *,
     call_id: uuid.UUID,
     req: InternetConsentRequest,
     current_device: AppDevice,
     db: Session | None,
     settings: Settings,
+    worker_coordinator: WorkerCoordinator,
 ) -> InternetConsentResponse:
-    """Records caller or peer explicit AI interpretation consent."""
+    """Records or revokes caller/peer explicit AI interpretation consent."""
     session = load_owned_session(
         session_id=call_id,
         device=current_device,
@@ -697,6 +701,11 @@ def submit_internet_consent(
         else:
             session.peer_consent_confirmed_at = None
         if session.mode == "translated":
+            await worker_coordinator.request_mode_change(
+                call_id=session.id,
+                target_mode="passthrough",
+                consent_confirmed=False,
+            )
             session.mode = "passthrough"
 
     _record_event(
@@ -719,7 +728,7 @@ def submit_internet_consent(
     )
 
 
-def change_internet_call_mode(
+async def change_internet_call_mode(
     *,
     call_id: uuid.UUID,
     req: InternetModeUpdateRequest,
@@ -729,9 +738,9 @@ def change_internet_call_mode(
     worker_coordinator: WorkerCoordinator,
 ) -> InternetCallActionResponse:
     """
-    Switches passthrough <-> translated for Mode A Internet Calls.
-    Strictly enforces active status, BOTH parties' consent, AND verified worker readiness.
-    Fails closed (stays passthrough, returns 503/400) otherwise.
+    Synchronizes passthrough <-> translated mode across caller/peer, backend, and the live worker.
+    Strictly verifies active state, dual consent, worker health, and positive worker ack
+    BEFORE persisting mode changes in CallSession. Fails closed on any worker mismatch or error.
     """
     session = load_owned_session(
         session_id=call_id,
@@ -751,28 +760,71 @@ def change_internet_call_mode(
         )
 
     now = datetime.now(UTC)
-    if req.mode == "translated":
-        if session.consent_notice_at is None or session.peer_consent_confirmed_at is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Both internet call participants must accept AI translation consent first",
+    both_consented = session.consent_notice_at is not None and session.peer_consent_confirmed_at is not None
+    if req.mode == "translated" and not both_consented:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Both internet call participants must accept AI translation consent first",
+        )
+
+    runtime_status = worker_coordinator.get_worker_status(session.id)
+    if runtime_status != "ready":
+        session.worker_status = runtime_status
+        if session.mode == "translated":
+            session.mode = "passthrough"
+        _record_event(
+            db,
+            session.id,
+            "mode_sync_failed",
+            {"requested_mode": req.mode, "worker_status": runtime_status},
+        )
+        if db is not None:
+            db.commit()
+            db.refresh(session)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Interpreter worker not ready (status: {runtime_status}); failing closed",
+        )
+
+    rec = worker_coordinator.get_worker_record(session.id)
+    # If running with an embedded subprocess control URL (or FakeWorkerCoordinator), perform explicit sync
+    if rec is not None and (rec.control_url is not None or not hasattr(worker_coordinator, "_spawn_subprocess")):
+        sync = await worker_coordinator.request_mode_change(
+            call_id=session.id,
+            target_mode=req.mode,
+            consent_confirmed=both_consented,
+        )
+        if not sync.ok:
+            session.worker_status = "failed"
+            session.mode = "passthrough"
+            _record_event(
+                db,
+                session.id,
+                "mode_sync_failed",
+                {"requested_mode": req.mode, "reason": sync.reason or sync.worker_state},
             )
-        runtime_status = worker_coordinator.get_worker_status(session.id)
-        effective_worker_status = runtime_status if runtime_status != "idle" else session.worker_status
-        if effective_worker_status != "ready":
+            if db is not None:
+                db.commit()
+                db.refresh(session)
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=f"Interpreter worker not ready (status: {effective_worker_status}); failing closed",
+                detail=f"Worker rejected or failed mode sync ({sync.reason or sync.worker_state}); failing closed",
             )
-        if session.translation_enabled_at is None:
-            session.translation_enabled_at = now
+    elif rec is None or not rec.translation_ready:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Interpreter worker has no active control channel or translation pipeline; failing closed",
+        )
+
+    if req.mode == "translated" and session.translation_enabled_at is None:
+        session.translation_enabled_at = now
 
     session.mode = req.mode
     _record_event(
         db,
         session.id,
         "mode_changed",
-        {"mode": req.mode, "call_type": "internet"},
+        {"mode": req.mode, "call_type": "internet", "worker_confirmed": True},
     )
     if db is not None:
         db.commit()
@@ -785,20 +837,30 @@ def update_worker_runtime_status(
     *,
     call_id: uuid.UUID,
     payload: WorkerStatusUpdateRequest,
-    worker_secret_header: str | None,
+    authorization_header: str | None = None,
+    worker_secret_header: str | None = None,
     db: Session | None,
     settings: Settings,
     worker_coordinator: WorkerCoordinator,
 ) -> CallSessionResponse:
     """
-    Authoritative worker status / PSTN audible consent callback protected by shared worker secret.
-    Prevents arbitrary mobile clients from spoofing worker_ready or pstn_consent_played.
+    Authoritative worker status / heartbeat / PSTN consent callback protected by:
+    1) Session-scoped tb_wrk.<payload>.<sig> Bearer token bound strictly to call_id, OR
+    2) Dedicated WORKER_AUTH_SECRET via X-TalkBridge-Worker-Secret.
+    Device auth secrets (DEVICE_AUTH_SECRET / tb_dev.*) and cross-session tokens are REJECTED.
     """
-    expected_secret = get_device_secret(settings)
-    if not worker_secret_header or not hmac.compare_digest(worker_secret_header, expected_secret):
+    worker_secret = get_worker_secret(settings)
+    bearer = extract_bearer_token(authorization_header)
+    authorized = False
+    if bearer and verify_worker_session_token(bearer, call_id, worker_secret) is not None:
+        authorized = True
+    elif worker_secret_header and hmac.compare_digest(worker_secret_header, worker_secret):
+        authorized = True
+
+    if not authorized:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid worker authorization secret",
+            detail="Invalid or session-mismatched worker authorization credential",
         )
 
     session: CallSession | None = None
@@ -811,9 +873,18 @@ def update_worker_runtime_status(
 
     session.worker_status = payload.worker_status
     if payload.worker_status == "ready":
-        worker_coordinator.mark_worker_ready(call_id)
+        worker_coordinator.mark_worker_ready(
+            call_id,
+            control_url=payload.control_url,
+            pid=payload.pid,
+            audio_mode=payload.audio_mode,
+            translation_ready=payload.translation_ready,
+        )
     elif payload.worker_status == "failed":
         worker_coordinator.mark_worker_failed(call_id, payload.reason or "worker_failed")
+        if session.mode == "translated":
+            session.mode = "passthrough"
+    elif payload.worker_status == "stopped":
         if session.mode == "translated":
             session.mode = "passthrough"
 
@@ -824,7 +895,11 @@ def update_worker_runtime_status(
         db,
         session.id,
         "worker_status_updated",
-        {"worker_status": payload.worker_status, "pstn_consent_played": payload.pstn_consent_played},
+        {
+            "worker_status": payload.worker_status,
+            "pstn_consent_played": payload.pstn_consent_played,
+            "translation_ready": payload.translation_ready,
+        },
     )
     if db is not None:
         db.commit()

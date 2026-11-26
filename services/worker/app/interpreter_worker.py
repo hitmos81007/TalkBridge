@@ -126,6 +126,7 @@ class BidirectionalInterpreterWorker:
         self._mode: BridgeMode = BridgeMode.PASSTHROUGH
         self._mode_generation: int = 0
         self._mode_cancel_event = asyncio.Event()
+        self._mode_lock = asyncio.Lock()
         self._running = False
 
         # Passthrough framing & queues
@@ -244,46 +245,50 @@ class BidirectionalInterpreterWorker:
 
     async def set_mode(self, new_mode: BridgeMode, *, consent_confirmed: bool | None = None) -> WorkerState:
         """
-        Transitions safely between PASSTHROUGH and TRANSLATED modes.
-        - Flushes stale audio & bumps generation so queued utterances/TTS from the previous mode stop immediately.
-        - Requires consent_confirmed=True and a ready translation pipeline to enter READY_TRANSLATED.
-        - Otherwise fails closed into TRANSLATION_UNAVAILABLE_FAIL_CLOSED (never leaking raw voice!).
+        Transitions safely between PASSTHROUGH and TRANSLATED modes under _mode_lock.
+        - Stops raw passthrough immediately BEFORE draining queues and activating translation.
+        - Bumps generation and cancels stale TTS before switching.
+        - Fails closed (no raw audio forwarded) if translator pipeline or consent is missing.
         """
-        if not self._running and new_mode != BridgeMode.STOPPED:
-            return self._state
-        if consent_confirmed is not None:
-            self.consent_confirmed = consent_confirmed
+        async with self._mode_lock:
+            if not self._running and new_mode != BridgeMode.STOPPED:
+                return self._state
+            if consent_confirmed is not None:
+                self.consent_confirmed = consent_confirmed
 
-        self._mode_generation += 1
-        self._mode_cancel_event.set()
-        self._flush_all_queues()
-        self._mode_cancel_event = asyncio.Event()
-        self._mode = new_mode
+            # Enter safe transition barrier first: halt raw forwarding and flush queues
+            self._mode = BridgeMode.STOPPED
+            self._mode_generation += 1
+            self._mode_cancel_event.set()
+            self._flush_all_queues()
+            self._mode_cancel_event = asyncio.Event()
 
-        if new_mode == BridgeMode.STOPPED:
-            await self.stop()
-            return self._state
+            if new_mode == BridgeMode.STOPPED:
+                await self.stop()
+                return self._state
 
-        if new_mode == BridgeMode.PASSTHROUGH:
-            await self._set_state(WorkerState.READY_PASSTHROUGH)
-            return self._state
+            if new_mode == BridgeMode.PASSTHROUGH:
+                self._mode = BridgeMode.PASSTHROUGH
+                await self._set_state(WorkerState.READY_PASSTHROUGH)
+                return self._state
 
-        # Requested TRANSLATED mode: verify translator readiness and consent notice
-        if not self.is_translation_pipeline_ready:
-            await self._set_state(
-                WorkerState.TRANSLATION_UNAVAILABLE_FAIL_CLOSED,
-                reason="translation_pipeline_unavailable",
-            )
-            return self._state
-        if not self.consent_confirmed:
-            await self._set_state(
-                WorkerState.TRANSLATION_UNAVAILABLE_FAIL_CLOSED,
-                reason="pstn_consent_notice_required",
-            )
-            return self._state
+            # Requested TRANSLATED mode: keep raw forwarding permanently halted during & after
+            self._mode = BridgeMode.TRANSLATED
+            if not self.is_translation_pipeline_ready:
+                await self._set_state(
+                    WorkerState.TRANSLATION_UNAVAILABLE_FAIL_CLOSED,
+                    reason="translation_pipeline_unavailable",
+                )
+                return self._state
+            if not self.consent_confirmed:
+                await self._set_state(
+                    WorkerState.TRANSLATION_UNAVAILABLE_FAIL_CLOSED,
+                    reason="pstn_consent_notice_required",
+                )
+                return self._state
 
-        await self._set_state(WorkerState.READY_TRANSLATED)
-        return self._state
+            await self._set_state(WorkerState.READY_TRANSLATED)
+            return self._state
 
     def is_authorized_source(self, meta: TrackMetadata, *, from_app_room: bool) -> bool:
         if not meta.is_audio:

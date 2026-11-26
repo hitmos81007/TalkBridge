@@ -16,7 +16,12 @@ from livekit import api
 from app.api.routes.calls import get_sip_gateway
 from app.api.routes.internet_calls import get_push_dispatcher, get_worker_coordinator
 from app.core.config import Settings, get_settings
-from app.core.security import clear_dev_devices, get_device_secret
+from app.core.security import (
+    clear_dev_devices,
+    create_worker_session_token,
+    get_device_secret,
+    get_worker_secret,
+)
 from app.db.session import get_db
 from app.main import app
 from app.services.call_session_service import _dev_events, clear_dev_call_stores
@@ -240,22 +245,31 @@ def test_internet_call_worker_not_ready_fails_closed_and_worker_secret_enforced(
     fail_mode = client.post(f"/v1/internet-calls/{call_id}/mode", json={"mode": "translated"}, headers=c_headers)
     assert fail_mode.status_code == 503
 
-    # Unauthenticated worker callback rejected (401)
+    # Device auth secret and cross-session worker tokens MUST be rejected (401)
     assert (
         client.post(
             f"/v1/internet-calls/{call_id}/worker-status",
             json={"worker_status": "ready"},
-            headers={"X-TalkBridge-Worker-Secret": "wrong-secret"},
+            headers={"X-TalkBridge-Worker-Secret": get_device_secret(settings)},
+        ).status_code
+        == 401
+    )
+    other_session_tok = create_worker_session_token(uuid.uuid4(), get_worker_secret(settings))
+    assert (
+        client.post(
+            f"/v1/internet-calls/{call_id}/worker-status",
+            json={"worker_status": "ready"},
+            headers={"Authorization": f"Bearer {other_session_tok}"},
         ).status_code
         == 401
     )
 
-    # Authoritative worker secret marks worker ready -> translated mode now succeeds!
-    worker_secret = get_device_secret(settings)
+    # Session-scoped tb_wrk token marks worker ready -> translated mode now succeeds!
+    session_tok = create_worker_session_token(uuid.UUID(call_id), get_worker_secret(settings))
     ok_worker = client.post(
         f"/v1/internet-calls/{call_id}/worker-status",
-        json={"worker_status": "ready", "pstn_consent_played": True},
-        headers={"X-TalkBridge-Worker-Secret": worker_secret},
+        json={"worker_status": "ready", "pstn_consent_played": True, "translation_ready": True, "pid": 4321},
+        headers={"Authorization": f"Bearer {session_tok}"},
     )
     assert ok_worker.status_code == 200
     assert ok_worker.json()["worker_status"] == "ready"
@@ -263,6 +277,21 @@ def test_internet_call_worker_not_ready_fails_closed_and_worker_secret_enforced(
     ok_mode = client.post(f"/v1/internet-calls/{call_id}/mode", json={"mode": "translated"}, headers=c_headers)
     assert ok_mode.status_code == 200
     assert ok_mode.json()["session"]["mode"] == "translated"
+    assert (uuid.UUID(call_id), "translated", True) in fake_worker.mode_commands
+
+    # Revoking consent by peer immediately forces passthrough on worker & backend!
+    revoke = client.post(f"/v1/internet-calls/{call_id}/consent", json={"consented": False}, headers=p_headers)
+    assert revoke.status_code == 200
+    assert revoke.json()["both_consented"] is False
+    assert revoke.json()["session"]["mode"] == "passthrough"
+    assert (uuid.UUID(call_id), "passthrough", False) in fake_worker.mode_commands
+
+    # Re-grant consent, then test worker rejecting mode sync -> fails closed 503
+    client.post(f"/v1/internet-calls/{call_id}/consent", json={"consented": True}, headers=p_headers)
+    fake_worker.fail_mode_sync = True
+    sync_fail = client.post(f"/v1/internet-calls/{call_id}/mode", json={"mode": "translated"}, headers=c_headers)
+    assert sync_fail.status_code == 503
+    assert client.get(f"/v1/internet-calls/{call_id}", headers=c_headers).json()["mode"] == "passthrough"
 
 
 def test_internet_invitation_expiry_decline_and_cancel(internet_call_client):

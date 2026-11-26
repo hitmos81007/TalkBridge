@@ -229,19 +229,21 @@ def confirm_webrtc_connected(
     response_model=InternetConsentResponse,
     summary="Submit AI Translation Consent",
 )
-def submit_consent(
+async def submit_consent(
     call_id: uuid.UUID,
     payload: InternetConsentRequest,
     current_device: AppDevice = Depends(get_current_device),
     db: Session | None = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    worker_coordinator: WorkerCoordinator = Depends(get_worker_coordinator),
 ) -> InternetConsentResponse:
-    return submit_internet_consent(
+    return await submit_internet_consent(
         call_id=call_id,
         req=payload,
         current_device=current_device,
         db=db,
         settings=settings,
+        worker_coordinator=worker_coordinator,
     )
 
 
@@ -250,7 +252,7 @@ def submit_consent(
     response_model=InternetCallActionResponse,
     summary="Toggle Internet Call Translation Mode",
 )
-def update_internet_call_mode(
+async def update_internet_call_mode(
     call_id: uuid.UUID,
     payload: InternetModeUpdateRequest,
     current_device: AppDevice = Depends(get_current_device),
@@ -258,7 +260,7 @@ def update_internet_call_mode(
     settings: Settings = Depends(get_settings),
     worker_coordinator: WorkerCoordinator = Depends(get_worker_coordinator),
 ) -> InternetCallActionResponse:
-    return change_internet_call_mode(
+    return await change_internet_call_mode(
         call_id=call_id,
         req=payload,
         current_device=current_device,
@@ -276,6 +278,7 @@ def update_internet_call_mode(
 def report_worker_status(
     call_id: uuid.UUID,
     payload: WorkerStatusUpdateRequest,
+    authorization: str | None = Header(default=None),
     x_talkbridge_worker_secret: str | None = Header(default=None, alias="X-TalkBridge-Worker-Secret"),
     db: Session | None = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -284,6 +287,7 @@ def report_worker_status(
     return update_worker_runtime_status(
         call_id=call_id,
         payload=payload,
+        authorization_header=authorization,
         worker_secret_header=x_talkbridge_worker_secret,
         db=db,
         settings=settings,
