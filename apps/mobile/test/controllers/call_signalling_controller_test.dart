@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:talkbridge/app/talkbridge_app.dart';
 import 'package:talkbridge/controllers/call_controller.dart';
@@ -246,6 +247,63 @@ void main() {
       expect(find.byType(ActiveCallScreen), findsOneWidget);
       expect(fakeLiveKit.isConnected, isTrue);
       expect(callController.callType, CallType.regularNumber);
+    });
+
+    testWidgets('Native CallStyle notification MethodChannel receives distinct args and handles consumePendingCallAction', (tester) async {
+      final recordedCalls = <MethodCall>[];
+      const channel = MethodChannel('com.talkbridge/notifications');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        recordedCalls.add(call);
+        if (call.method == 'consumePendingCallAction') {
+          return <String, dynamic>{
+            'action': 'answer',
+            'callId': 'pstn-in-202',
+            'callType': 'regular_number',
+            'invitationId': '',
+          };
+        }
+        return true;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
+
+      final sig = CallSignallingController(
+        callService: fakeCallService,
+        notificationService: fakeNotif,
+        deviceController: deviceController,
+      );
+      final receivedActions = <CallNotificationAction>[];
+      final sub = sig.onNotificationAction.listen(receivedActions.add);
+      addTearDown(sub.cancel);
+
+      fakeCallService.incomingPstnCalls = [
+        const BackendCallSessionDto(
+          id: 'pstn-in-202',
+          callType: 'regular_number',
+          direction: 'incoming',
+          status: 'waiting_for_app',
+          mode: 'passthrough',
+          myLanguage: 'ta-IN',
+          otherLanguage: 'te-IN',
+          calleeE164: '+919876543210',
+        ),
+      ];
+      await sig.initialize();
+      await tester.pump();
+      await sig.refreshPendingInvitations();
+
+      expect(receivedActions.length, 1);
+      expect(receivedActions.first.action, 'answer');
+      expect(receivedActions.first.callId, 'pstn-in-202');
+      expect(recordedCalls.any((c) => c.method == 'showIncomingCallNotification'), isTrue);
+
+      sig.clearPstnCall('pstn-in-202');
+      await tester.pump();
+      expect(recordedCalls.any((c) => c.method == 'cancelIncomingCallNotification'), isTrue);
+      sig.dispose();
     });
   });
 }

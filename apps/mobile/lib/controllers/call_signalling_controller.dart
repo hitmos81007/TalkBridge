@@ -8,6 +8,21 @@ import '../services/notification_service.dart';
 
 const MethodChannel _incomingNotifChannel = MethodChannel('com.talkbridge/notifications');
 
+/// Action dispatched when the user taps Answer, Decline, or Open on an Android CallStyle notification.
+class CallNotificationAction {
+  final String action; // 'answer' | 'decline' | 'open'
+  final String callId;
+  final String callType; // 'internet' | 'regular_number'
+  final String invitationId;
+
+  const CallNotificationAction({
+    required this.action,
+    required this.callId,
+    required this.callType,
+    this.invitationId = '',
+  });
+}
+
 /// Coordinates incoming Mode A (Internet Call) and Mode B (Regular Number DID) signalling by unifying:
 /// 1) FCM foreground push notifications ([NotificationService])
 /// 2) Authenticated periodic foreground polling ([CallService.fetchPendingInvitations] + [CallService.fetchPendingIncomingPstnCalls])
@@ -26,6 +41,8 @@ class CallSignallingController extends ChangeNotifier {
   Timer? _pollTimer;
   StreamSubscription<IncomingCallPayload>? _pushSub;
   StreamSubscription<String>? _tokenRefreshSub;
+  final StreamController<CallNotificationAction> _notifActionController =
+      StreamController<CallNotificationAction>.broadcast();
   bool _isRefreshing = false;
 
   CallSignallingController({
@@ -43,6 +60,7 @@ class CallSignallingController extends ChangeNotifier {
   BackendCallSessionDto? get latestIncomingPstnCall =>
       _incomingPstnCalls.isNotEmpty ? _incomingPstnCalls.first : null;
   IncomingCallPayload? get lastPushPayload => _lastPushPayload;
+  Stream<CallNotificationAction> get onNotificationAction => _notifActionController.stream;
 
   /// Initializes notification listeners, registers/updates FCM token when registered,
   /// and optionally starts foreground invitation polling.
@@ -69,6 +87,40 @@ class CallSignallingController extends ChangeNotifier {
         refreshPendingInvitations();
       });
     }
+
+    _incomingNotifChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onCallNotificationAction') {
+        final args = (call.arguments as Map?)?.cast<String, dynamic>();
+        _handleNativeActionMap(args);
+      }
+    });
+    try {
+      final initial = await _incomingNotifChannel.invokeMapMethod<String, dynamic>(
+        'consumePendingCallAction',
+      );
+      _handleNativeActionMap(initial);
+    } catch (_) {
+      // Ignore MissingPluginException in non-Android test environments.
+    }
+  }
+
+  void _handleNativeActionMap(Map<String, dynamic>? args) {
+    if (args == null) return;
+    final action = args['action']?.toString() ?? '';
+    final callId = args['callId']?.toString() ?? '';
+    if (action.isEmpty || callId.isEmpty) return;
+    final callType = args['callType']?.toString() ?? 'regular_number';
+    final invitationId = args['invitationId']?.toString() ?? '';
+    _notifActionController.add(
+      CallNotificationAction(
+        action: action,
+        callId: callId,
+        callType: callType,
+        invitationId: invitationId,
+      ),
+    );
+    // Always refresh authoritative backend state rather than trusting notification intent alone.
+    refreshPendingInvitations();
   }
 
   Future<void> _syncPushToken(String token) async {
@@ -189,6 +241,7 @@ class CallSignallingController extends ChangeNotifier {
     _pollTimer?.cancel();
     _pushSub?.cancel();
     _tokenRefreshSub?.cancel();
+    _notifActionController.close();
     super.dispose();
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../app/app_theme.dart';
@@ -41,15 +42,47 @@ class _CallHomeScreenState extends State<CallHomeScreen> {
   bool _hasAttemptedCall = false;
   bool _showDialpad = false;
   bool _isBusy = false;
+  StreamSubscription<CallNotificationAction>? _notifActionSub;
 
   @override
   void initState() {
     super.initState();
     _phoneController.addListener(_onPhoneChanged);
+    _notifActionSub = widget.signallingController?.onNotificationAction.listen(_handleNotificationAction);
+  }
+
+  Future<void> _handleNotificationAction(CallNotificationAction event) async {
+    if (!mounted || _isBusy) return;
+    final sig = widget.signallingController;
+    if (sig == null) return;
+    await sig.refreshPendingInvitations();
+    if (!mounted) return;
+
+    if (event.callType == 'internet') {
+      final inv = sig.incomingInvitations.where((i) =>
+          (event.invitationId.isNotEmpty && i.id == event.invitationId) ||
+          i.callSessionId == event.callId).firstOrNull;
+      if (inv == null) return;
+      if (event.action == 'answer') {
+        await _onAcceptIncomingInvitation(inv);
+      } else if (event.action == 'decline') {
+        await _onDeclineIncomingInvitation(inv);
+      }
+      return;
+    }
+
+    final pstn = sig.incomingPstnCalls.where((s) => s.id == event.callId).firstOrNull;
+    if (pstn == null) return;
+    if (event.action == 'answer') {
+      await _onAcceptIncomingPstnCall(pstn);
+    } else if (event.action == 'decline') {
+      await _onDeclineIncomingPstnCall(pstn);
+    }
   }
 
   @override
   void dispose() {
+    _notifActionSub?.cancel();
     _phoneController.removeListener(_onPhoneChanged);
     _phoneController.dispose();
     _inviteCodeController.dispose();
