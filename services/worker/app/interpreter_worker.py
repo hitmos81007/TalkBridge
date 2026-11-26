@@ -125,6 +125,9 @@ class BidirectionalInterpreterWorker:
         self.on_caption = on_caption
         self.on_status = on_status
         self.consent_confirmed = consent_confirmed
+        self.disclosure_generated = False
+        self.disclosure_published = False
+        self.remote_consent_evidence: str | None = None
 
         self._state: WorkerState = WorkerState.IDLE
         self._mode: BridgeMode = BridgeMode.PASSTHROUGH
@@ -316,22 +319,25 @@ class BidirectionalInterpreterWorker:
 
     async def announce_pstn_consent_notice(self, *, notice_text: str | None = None) -> bool:
         """
-        Synthesizes and plays the mandatory audible AI translation disclosure notice
+        Synthesizes and publishes the mandatory audible AI translation disclosure notice
         into the PSTN room before entering TRANSLATED mode for regular-number calls.
+        Separates disclosure generation/publication from human remote consent confirmation.
         """
         if self.call_type != "regular_number":
+            self.disclosure_generated = True
+            self.disclosure_published = True
             self.consent_confirmed = True
             return True
         if self.tts_app is None:
             return False
 
         default_notices = {
-            "ta-IN": "இந்த அழைப்பில் AI குரல் மொழிபெயர்ப்பு இயக்கப்பட உள்ளது.",
-            "te-IN": "ఈ కాల్‌లో AI వాయిస్ అనువాదం ప్రారంభించబడుతుంది.",
+            "ta-IN": "இந்த அழைப்பில் AI குரல் மொழிபெயர்ப்பு இயக்கப்பட உள்ளது. தொடர 1 ஐ அழுத்தவும்.",
+            "te-IN": "ఈ కాల్‌లో AI వాయిస్ అనువాదం ప్రారంభించబడుతుంది. కొనసాగడానికి 1 నొక్కండి.",
         }
         phrase = notice_text or default_notices.get(
             self.other_language,
-            "AI voice translation is about to start on this call.",
+            "AI voice translation is about to start on this call. Press 1 to continue.",
         )
         played_any = False
         async for chunk in self.tts_app.stream_synthesis(
@@ -339,11 +345,25 @@ class BidirectionalInterpreterWorker:
             text=phrase,
             target_language=self.other_language,
         ):
+            self.disclosure_generated = True
             await self.pstn_endpoint.publish_audio_frame(chunk.frame)
             played_any = True
         if played_any:
-            self.consent_confirmed = True
+            self.disclosure_published = True
+        # IMPORTANT: Publishing TTS audio never auto-confirms remote human consent.
         return played_any
+
+    def record_remote_consent(self, *, evidence: str) -> bool:
+        """
+        Records positive remote participant consent (e.g. verified DTMF '1' event)
+        strictly after the audible disclosure has been published into -pstn.
+        """
+        cleaned = (evidence or "").strip()
+        if not cleaned or not self.disclosure_published:
+            return False
+        self.remote_consent_evidence = cleaned[:64]
+        self.consent_confirmed = True
+        return True
 
     async def _handle_app_room_frame(self, meta: TrackMetadata, frame: PcmFrame) -> None:
         await self._ingest_audio(meta=meta, frame=frame, from_app_room=True)

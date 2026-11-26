@@ -156,7 +156,20 @@ async def test_pstn_consent_notice_playback_unlocks_consent():
     # Play audible disclosure into PSTN room
     played = await worker.announce_pstn_consent_notice()
     assert played is True
+    assert worker.disclosure_generated is True
+    assert worker.disclosure_published is True
+    # Publishing TTS disclosure must NOT auto-confirm remote human consent.
+    assert worker.consent_confirmed is False
+
+    # TRANSLATED mode must remain fail-closed until positive remote consent evidence arrives.
+    fail_state = await worker.set_mode(BridgeMode.TRANSLATED)
+    assert fail_state == WorkerState.TRANSLATION_UNAVAILABLE_FAIL_CLOSED
+
+    # Record verified DTMF consent evidence -> consent_confirmed becomes True -> TRANSLATED succeeds.
+    assert worker.record_remote_consent(evidence="dtmf:1") is True
     assert worker.consent_confirmed is True
+    ok_state = await worker.set_mode(BridgeMode.TRANSLATED, consent_confirmed=True)
+    assert ok_state == WorkerState.READY_TRANSLATED
     assert len(pstn_ep.published_frames) == 2
 
     st_ok = await worker.set_mode(BridgeMode.TRANSLATED)

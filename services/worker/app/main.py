@@ -192,7 +192,49 @@ class WorkerControlServer:
                 await self._send_json(
                     writer,
                     200 if played else 400,
-                    {"ok": played, "consent_notice_published": played},
+                    {
+                        "ok": played,
+                        "disclosure_generated": self.worker.disclosure_generated,
+                        "disclosure_published": self.worker.disclosure_published,
+                        "consent_notice_published": played,
+                        "remote_consent_received": self.worker.remote_consent_evidence is not None,
+                        "consent_confirmed": self.worker.consent_confirmed,
+                    },
+                )
+                return
+
+            if method == "POST" and path == "/control/pstn-consent-confirm":
+                payload = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+                evidence = str(payload.get("evidence") or "").strip()
+                confirmed = self.worker.record_remote_consent(evidence=evidence)
+                if not confirmed:
+                    code = 409 if not self.worker.disclosure_published else 400
+                    await self._send_json(
+                        writer,
+                        code,
+                        {
+                            "ok": False,
+                            "disclosure_published": self.worker.disclosure_published,
+                            "consent_confirmed": self.worker.consent_confirmed,
+                            "error": (
+                                "Disclosure must be published before recording remote consent"
+                                if not self.worker.disclosure_published
+                                else "Valid consent evidence is required"
+                            ),
+                        },
+                    )
+                    return
+                await self._send_json(
+                    writer,
+                    200,
+                    {
+                        "ok": True,
+                        "disclosure_generated": self.worker.disclosure_generated,
+                        "disclosure_published": self.worker.disclosure_published,
+                        "remote_consent_received": True,
+                        "consent_confirmed": True,
+                        "evidence": self.worker.remote_consent_evidence,
+                    },
                 )
                 return
 
