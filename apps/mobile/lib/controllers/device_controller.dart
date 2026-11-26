@@ -89,6 +89,41 @@ class DeviceController extends ChangeNotifier {
     }
   }
 
+  /// Rotates the shareable Internet Call invite code with the backend.
+  Future<bool> rotateInviteCode() async {
+    final current = _identity;
+    if (current == null || current.deviceId == null || current.deviceToken == null) {
+      _errorMessage = 'Register your device first before rotating invite code.';
+      notifyListeners();
+      return false;
+    }
+
+    _isLoading = true;
+    _errorMessage = null;
+    _successMessage = null;
+    notifyListeners();
+
+    final rotated = await registrationService.rotateInviteCode(
+      deviceId: current.deviceId!,
+      bearerToken: current.deviceToken!,
+    );
+    _isLoading = false;
+
+    if (rotated != null && rotated.isNotEmpty) {
+      _identity = current.copyWith(inviteCode: rotated);
+      _successMessage = 'Shareable invite code rotated';
+      try {
+        await repository.saveIdentity(_identity!);
+      } catch (_) {}
+      notifyListeners();
+      return true;
+    } else {
+      _errorMessage = 'Failed to rotate invite code';
+      notifyListeners();
+      return false;
+    }
+  }
+
   /// Clears active alert / status messages.
   void clearMessages() {
     _errorMessage = null;

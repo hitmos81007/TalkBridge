@@ -38,6 +38,12 @@ abstract class DeviceRegistrationService {
     required String bearerToken,
     required String fcmToken,
   });
+
+  /// Rotates and returns a fresh shareable TB-XXXX-XXXX Internet Call invite code.
+  Future<String?> rotateInviteCode({
+    required String deviceId,
+    required String bearerToken,
+  });
 }
 
 /// Production implementation connecting to FastAPI control plane.
@@ -89,6 +95,7 @@ class HttpDeviceRegistrationService implements DeviceRegistrationService {
           deviceId: data['id'] as String?,
           assignedDid: data['assigned_did_e164'] as String?,
           displayName: data['display_name'] as String?,
+          inviteCode: data['invite_code'] as String?,
           deviceToken: data['device_token'] as String?,
           registeredAt: data['created_at'] != null
               ? DateTime.tryParse(data['created_at'] as String)
@@ -155,6 +162,35 @@ class HttpDeviceRegistrationService implements DeviceRegistrationService {
       }
     }
   }
+
+  @override
+  Future<String?> rotateInviteCode({
+    required String deviceId,
+    required String bearerToken,
+  }) async {
+    final effectiveClient = client ?? HttpClient();
+    effectiveClient.connectionTimeout = const Duration(seconds: 8);
+
+    try {
+      final uri = Uri.parse('$baseUrl/v1/devices/$deviceId/invite-code/rotate');
+      final request = await effectiveClient.postUrl(uri);
+      request.headers.contentType = ContentType.json;
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearerToken');
+      final response = await request.close();
+      final responseBody = await response.transform(utf8.decoder).join();
+      if (response.statusCode == 200) {
+        final data = jsonDecode(responseBody) as Map<String, dynamic>;
+        return data['invite_code'] as String?;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    } finally {
+      if (client == null) {
+        effectiveClient.close();
+      }
+    }
+  }
 }
 
 /// Test fake for unit and widget testing without real network I/O.
@@ -192,6 +228,7 @@ class FakeDeviceRegistrationService implements DeviceRegistrationService {
       deviceId: 'tb-dev-fake-1234-5678',
       assignedDid: assignedDid,
       displayName: displayName ?? currentIdentity.displayName ?? 'Demo Pixel 7',
+      inviteCode: currentIdentity.inviteCode ?? 'TB-DEMO-2026',
       deviceToken: 'tb_dev_fake_token_abcdef123456',
       registeredAt: DateTime.now(),
       lastSeenAt: DateTime.now(),
@@ -207,5 +244,13 @@ class FakeDeviceRegistrationService implements DeviceRegistrationService {
     required String fcmToken,
   }) async {
     return shouldSucceed;
+  }
+
+  @override
+  Future<String?> rotateInviteCode({
+    required String deviceId,
+    required String bearerToken,
+  }) async {
+    return shouldSucceed ? 'TB-ROT8-2026' : null;
   }
 }

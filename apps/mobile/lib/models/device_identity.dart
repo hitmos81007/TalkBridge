@@ -7,6 +7,7 @@ class DeviceIdentity {
   final String? deviceId;
   final String? assignedDid;
   final String? displayName;
+  final String? inviteCode;
   final String? deviceToken;
   final DateTime? registeredAt;
   final DateTime? lastSeenAt;
@@ -16,6 +17,7 @@ class DeviceIdentity {
     this.deviceId,
     this.assignedDid,
     this.displayName,
+    this.inviteCode,
     this.deviceToken,
     this.registeredAt,
     this.lastSeenAt,
@@ -39,6 +41,7 @@ class DeviceIdentity {
     String? deviceId,
     String? assignedDid,
     String? displayName,
+    String? inviteCode,
     String? deviceToken,
     DateTime? registeredAt,
     DateTime? lastSeenAt,
@@ -48,6 +51,7 @@ class DeviceIdentity {
       deviceId: deviceId ?? this.deviceId,
       assignedDid: assignedDid ?? this.assignedDid,
       displayName: displayName ?? this.displayName,
+      inviteCode: inviteCode ?? this.inviteCode,
       deviceToken: deviceToken ?? this.deviceToken,
       registeredAt: registeredAt ?? this.registeredAt,
       lastSeenAt: lastSeenAt ?? this.lastSeenAt,
@@ -60,6 +64,7 @@ class DeviceIdentity {
       if (deviceId != null) 'device_id': deviceId,
       if (assignedDid != null) 'assigned_did': assignedDid,
       if (displayName != null) 'display_name': displayName,
+      if (inviteCode != null) 'invite_code': inviteCode,
       if (deviceToken != null) 'device_token': deviceToken,
       if (registeredAt != null) 'registered_at': registeredAt!.toIso8601String(),
       if (lastSeenAt != null) 'last_seen_at': lastSeenAt!.toIso8601String(),
@@ -74,6 +79,7 @@ class DeviceIdentity {
       deviceId: map['device_id'] as String?,
       assignedDid: map['assigned_did'] as String?,
       displayName: map['display_name'] as String?,
+      inviteCode: map['invite_code'] as String?,
       deviceToken: map['device_token'] as String?,
       registeredAt: map['registered_at'] != null
           ? DateTime.tryParse(map['registered_at'] as String)
@@ -95,6 +101,7 @@ class DeviceIdentity {
         other.deviceId == deviceId &&
         other.assignedDid == assignedDid &&
         other.displayName == displayName &&
+        other.inviteCode == inviteCode &&
         other.deviceToken == deviceToken &&
         other.registeredAt == registeredAt;
   }
@@ -105,6 +112,7 @@ class DeviceIdentity {
         deviceId,
         assignedDid,
         displayName,
+        inviteCode,
         deviceToken,
         registeredAt,
       );

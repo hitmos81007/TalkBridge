@@ -4,6 +4,8 @@ import 'call_state.dart';
 /// Never stores private credentials, tokens, or audio buffers.
 class CallSession {
   final String? callId;
+  final String? invitationId;
+  final CallType callType;
   final CallDirection direction;
   final String counterpartNumber;
   final String myLanguage;
@@ -23,11 +25,15 @@ class CallSession {
   final bool isPstnRinging;
   final bool isPstnAnswered;
   final bool isWorkerReady;
+  final bool isCallerConsented;
+  final bool isPeerConsented;
   final bool isSpeakerphoneOn;
   final bool isMicrophoneMuted;
 
   const CallSession({
     this.callId,
+    this.invitationId,
+    this.callType = CallType.regularNumber,
     required this.direction,
     required this.counterpartNumber,
     required this.myLanguage,
@@ -47,6 +53,8 @@ class CallSession {
     this.isPstnRinging = false,
     this.isPstnAnswered = false,
     this.isWorkerReady = false,
+    this.isCallerConsented = false,
+    this.isPeerConsented = false,
     this.isSpeakerphoneOn = true,
     this.isMicrophoneMuted = false,
   });
@@ -84,6 +92,8 @@ class CallSession {
 
   CallSession copyWith({
     String? callId,
+    String? invitationId,
+    CallType? callType,
     CallDirection? direction,
     String? counterpartNumber,
     String? myLanguage,
@@ -103,11 +113,15 @@ class CallSession {
     bool? isPstnRinging,
     bool? isPstnAnswered,
     bool? isWorkerReady,
+    bool? isCallerConsented,
+    bool? isPeerConsented,
     bool? isSpeakerphoneOn,
     bool? isMicrophoneMuted,
   }) {
     return CallSession(
       callId: callId ?? this.callId,
+      invitationId: invitationId ?? this.invitationId,
+      callType: callType ?? this.callType,
       direction: direction ?? this.direction,
       counterpartNumber: counterpartNumber ?? this.counterpartNumber,
       myLanguage: myLanguage ?? this.myLanguage,
@@ -127,6 +141,8 @@ class CallSession {
       isPstnRinging: isPstnRinging ?? this.isPstnRinging,
       isPstnAnswered: isPstnAnswered ?? this.isPstnAnswered,
       isWorkerReady: isWorkerReady ?? this.isWorkerReady,
+      isCallerConsented: isCallerConsented ?? this.isCallerConsented,
+      isPeerConsented: isPeerConsented ?? this.isPeerConsented,
       isSpeakerphoneOn: isSpeakerphoneOn ?? this.isSpeakerphoneOn,
       isMicrophoneMuted: isMicrophoneMuted ?? this.isMicrophoneMuted,
     );

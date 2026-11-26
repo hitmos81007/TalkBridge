@@ -13,6 +13,7 @@ class CallController extends ChangeNotifier {
   Timer? _durationTimer;
   final LiveKitConnectionService? liveKitService;
   final PermissionService? permissionService;
+  void Function(String callId)? onLocalWebRtcConnected;
   StreamSubscription<RoomConnectionState>? _liveKitSub;
   StreamSubscription<bool>? _micSub;
   StreamSubscription<bool>? _speakerSub;
@@ -21,7 +22,8 @@ class CallController extends ChangeNotifier {
     CallSession? initialSession,
     this.liveKitService,
     this.permissionService,
-  })  : _session = initialSession ?? CallSession.idle() {
+    this.onLocalWebRtcConnected,
+  }) : _session = initialSession ?? CallSession.idle() {
     _initLiveKitListeners();
   }
 
@@ -32,10 +34,15 @@ class CallController extends ChangeNotifier {
       if (isTerminated) return;
       switch (state) {
         case RoomConnectionState.connecting:
-          onWebRtcConnecting();
+          if (!(_session.callType == CallType.internet && _session.status == CallStatus.waitingForApp)) {
+            onWebRtcConnecting();
+          }
           break;
         case RoomConnectionState.connected:
           onWebRtcConnected();
+          if (_session.callId != null && _session.callId!.isNotEmpty) {
+            onLocalWebRtcConnected?.call(_session.callId!);
+          }
           break;
         case RoomConnectionState.reconnecting:
           onWebRtcReconnecting();
@@ -62,6 +69,7 @@ class CallController extends ChangeNotifier {
   }
 
   CallSession get session => _session;
+  CallType get callType => _session.callType;
   CallStatus get status => _session.status;
   TranslationMode get translationMode => _session.translationMode;
   CallDirection get direction => _session.direction;
@@ -71,6 +79,11 @@ class CallController extends ChangeNotifier {
   Duration get duration => _session.duration;
   bool get isPendingOperation => _session.isPendingOperation;
   String? get errorMessage => _session.errorMessage;
+  bool get isCallerConsented => _session.isCallerConsented;
+  bool get isPeerConsented => _session.isPeerConsented;
+  bool get hasBothConsented => _session.callType == CallType.internet
+      ? (_session.isCallerConsented && _session.isPeerConsented)
+      : _session.isCallerConsented;
 
   bool get isIdle => _session.isIdle;
   bool get isRequesting => _session.isRequesting;
@@ -220,6 +233,7 @@ class CallController extends ChangeNotifier {
     _stopDurationTimer();
     _session = CallSession(
       callId: callId,
+      callType: CallType.regularNumber,
       direction: CallDirection.outgoing,
       counterpartNumber: destinationE164,
       myLanguage: myLanguage,
@@ -230,6 +244,125 @@ class CallController extends ChangeNotifier {
     );
     notifyListeners();
     return true;
+  }
+
+  /// Starts an outgoing Mode A Internet Call waiting for peer acceptance.
+  bool startInternetOutgoingCall({
+    required String invitationId,
+    required String callId,
+    required String peerLabel,
+    required String myLanguage,
+    required String otherLanguage,
+    String? serverUrl,
+    String? roomToken,
+  }) {
+    if (!isIdle && !isTerminated) {
+      return false;
+    }
+    _stopDurationTimer();
+    _session = CallSession(
+      callId: callId,
+      invitationId: invitationId,
+      callType: CallType.internet,
+      direction: CallDirection.outgoing,
+      counterpartNumber: peerLabel,
+      myLanguage: myLanguage,
+      otherLanguage: otherLanguage,
+      status: CallStatus.waitingForApp,
+      translationMode: TranslationMode.passthrough,
+      startedAt: DateTime.now(),
+      isDeviceAuthenticated: true,
+    );
+    notifyListeners();
+
+    if (serverUrl != null && roomToken != null) {
+      onRoomTokenIssued(serverUrl: serverUrl, roomToken: roomToken);
+    }
+    return true;
+  }
+
+  /// Registers an incoming Mode A Internet Call awaiting user Accept/Decline.
+  bool onIncomingInternetCall({
+    required String invitationId,
+    required String callId,
+    required String callerLabel,
+    required String myLanguage,
+    required String otherLanguage,
+  }) {
+    if (!isIdle && !isTerminated) {
+      return false;
+    }
+    _stopDurationTimer();
+    _session = CallSession(
+      callId: callId,
+      invitationId: invitationId,
+      callType: CallType.internet,
+      direction: CallDirection.incoming,
+      counterpartNumber: callerLabel,
+      myLanguage: myLanguage,
+      otherLanguage: otherLanguage,
+      status: CallStatus.waitingForApp,
+      translationMode: TranslationMode.passthrough,
+      startedAt: DateTime.now(),
+      isDeviceAuthenticated: true,
+    );
+    notifyListeners();
+    return true;
+  }
+
+  /// Applies authoritative backend CallSession snapshot to local UI state.
+  void syncFromBackend({
+    required String backendStatus,
+    required String mode,
+    bool isWorkerReady = false,
+    bool callerConsented = false,
+    bool peerConsented = false,
+    String? endReason,
+  }) {
+    if (isTerminated) return;
+
+    _session = _session.copyWith(
+      isWorkerReady: isWorkerReady || _session.isWorkerReady,
+      isCallerConsented: callerConsented || _session.isCallerConsented,
+      isPeerConsented: peerConsented || _session.isPeerConsented,
+    );
+
+    switch (backendStatus) {
+      case 'waiting_for_app':
+        notifyListeners();
+        break;
+      case 'ringing':
+        onRinging();
+        break;
+      case 'connecting':
+        if (_session.status != CallStatus.connecting) {
+          onConnecting();
+        } else {
+          notifyListeners();
+        }
+        break;
+      case 'active':
+        if (!isConnected) {
+          onConnectedPassthrough(callId: _session.callId);
+        }
+        if (mode == 'translated') {
+          onTranslationActivated();
+        } else if (_session.status == CallStatus.connectedTranslated) {
+          onTranslationPaused();
+        } else {
+          notifyListeners();
+        }
+        break;
+      case 'ended':
+        onCallEnded(reason: endReason ?? 'Call ended');
+        break;
+      case 'failed':
+        onCallFailed(endReason ?? 'Call failed');
+        break;
+      case 'expired':
+        onCallExpired();
+        break;
+    }
   }
 
   /// Transitions to ringing once Exotel / SIP trunk acknowledges origination.

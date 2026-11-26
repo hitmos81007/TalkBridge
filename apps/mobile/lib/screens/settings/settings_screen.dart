@@ -375,7 +375,9 @@ class _DeviceIdentityCard extends StatelessWidget {
                       Expanded(
                         child: Text(
                           identity?.deviceId != null
-                              ? '${identity!.deviceId!.substring(0, 13)}...'
+                              ? (identity!.deviceId!.length > 13
+                                  ? '${identity.deviceId!.substring(0, 13)}...'
+                                  : identity.deviceId!)
                               : 'Unknown',
                           textAlign: TextAlign.end,
                           overflow: TextOverflow.ellipsis,
@@ -399,6 +401,40 @@ class _DeviceIdentityCard extends StatelessWidget {
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Shareable Invite Code', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          identity?.inviteCode ?? 'Pending sync',
+                          textAlign: TextAlign.end,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: controller.isLoading ? null : () => controller.rotateInviteCode(),
+                      icon: const Icon(Icons.refresh, size: 15),
+                      label: const Text('Rotate Invite Code', style: TextStyle(fontSize: 12)),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
                   ),
                 ],
 

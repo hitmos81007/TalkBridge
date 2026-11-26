@@ -51,6 +51,34 @@ enum TranslationMode {
   bool get isPending => this == TranslationMode.activating || this == TranslationMode.pausing;
 }
 
+/// Transport path of the call (both share TalkBridge UI, two-room isolation, and Sarvam worker).
+enum CallType {
+  regularNumber,
+  internet;
+
+  String get displayName {
+    switch (this) {
+      case CallType.regularNumber:
+        return 'Regular Number Call';
+      case CallType.internet:
+        return 'Internet Call';
+    }
+  }
+
+  String get apiValue {
+    switch (this) {
+      case CallType.regularNumber:
+        return 'regular_number';
+      case CallType.internet:
+        return 'internet';
+    }
+  }
+
+  static CallType fromApi(String? value) {
+    return value == 'internet' ? CallType.internet : CallType.regularNumber;
+  }
+}
+
 /// Direction of the telephone call.
 enum CallDirection {
   outgoing,

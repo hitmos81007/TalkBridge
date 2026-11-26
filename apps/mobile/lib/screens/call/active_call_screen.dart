@@ -1,20 +1,228 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../app/app_theme.dart';
 import '../../controllers/call_controller.dart';
 import '../../models/call_state.dart';
 import '../../models/language_preferences.dart';
+import '../../services/call_service.dart';
 
-/// Screen representing an active, ringing, or terminating call session.
-/// Follows Document 03 (App Flow) & Document 04 (Design Brief).
-class ActiveCallScreen extends StatelessWidget {
+/// Screen representing an active, ringing, waiting, or terminating call session
+/// for both Mode A (Internet Call) and Mode B (Regular Number Call).
+class ActiveCallScreen extends StatefulWidget {
   final CallController controller;
+  final CallService? callService;
   final VoidCallback? onReturnHome;
 
   const ActiveCallScreen({
     super.key,
     required this.controller,
+    this.callService,
     this.onReturnHome,
   });
+
+  @override
+  State<ActiveCallScreen> createState() => _ActiveCallScreenState();
+}
+
+class _ActiveCallScreenState extends State<ActiveCallScreen> {
+  Timer? _syncTimer;
+  bool _isSyncing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _maybeStartStatusSync();
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
+  }
+
+  void _maybeStartStatusSync() {
+    final callId = widget.controller.session.callId;
+    if (widget.callService == null || widget.callService is UnavailableCallService) {
+      return;
+    }
+    if (callId == null || callId.isEmpty || widget.controller.isTerminated) {
+      return;
+    }
+    _syncTimer = Timer.periodic(const Duration(seconds: 2), (_) => _syncOnce());
+  }
+
+  Future<void> _syncOnce() async {
+    final svc = widget.callService;
+    final callId = widget.controller.session.callId;
+    if (svc == null || callId == null || callId.isEmpty || _isSyncing || widget.controller.isTerminated) {
+      return;
+    }
+    _isSyncing = true;
+    try {
+      final dto = await svc.fetchCallSession(
+        callId,
+        callType: widget.controller.callType.apiValue,
+      );
+      if (!mounted) return;
+      widget.controller.syncFromBackend(
+        backendStatus: dto.status,
+        mode: dto.mode,
+        isWorkerReady: dto.workerStatus == 'ready',
+        callerConsented: dto.callerConsented,
+        peerConsented: dto.peerConsented,
+        endReason: dto.endReason,
+      );
+      if (widget.controller.isTerminated) {
+        _syncTimer?.cancel();
+      }
+    } catch (_) {
+      // Transient polling errors do not terminate an active call.
+    } finally {
+      _isSyncing = false;
+    }
+  }
+
+  Future<void> _onStartTranslationPressed() async {
+    final svc = widget.callService;
+    final callId = widget.controller.session.callId;
+
+    // Preserve unit-test driven direct controller flow when no backend service injected
+    if (svc == null || callId == null || callId.isEmpty) {
+      widget.controller.requestTranslate();
+      return;
+    }
+
+    // Checkpoint 6: Mandatory explicit AI translation consent disclosure before enabling
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: AppColors.border),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.record_voice_over_outlined, color: AppColors.translationActive),
+            SizedBox(width: 10),
+            Expanded(child: Text('AI Translation Consent')),
+          ],
+        ),
+        content: Text(
+          widget.controller.callType == CallType.internet
+              ? 'Real-time AI speech interpretation (Tamil <-> Telugu) will process live call audio in memory without server storage.\n\nBoth participants must confirm AI consent before translated speech begins.'
+              : 'An audible AI voice-translation disclosure must play to the telephone participant before interpreted audio begins.',
+          style: const TextStyle(color: AppColors.textMuted, fontSize: 13, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep Normal Audio'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.translationActive,
+              foregroundColor: Colors.black,
+            ),
+            child: const Text('Confirm & Start'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      if (widget.controller.callType == CallType.internet) {
+        final consent = await svc.submitInternetConsent(callId, consented: true);
+        widget.controller.syncFromBackend(
+          backendStatus: consent.session.status,
+          mode: consent.session.mode,
+          isWorkerReady: consent.session.workerStatus == 'ready',
+          callerConsented: consent.callerConsented,
+          peerConsented: consent.peerConsented,
+        );
+        if (!consent.bothConsented) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Consent recorded. Waiting for the other participant to confirm AI translation consent.'),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+          return;
+        }
+      }
+      await svc.requestTranslationActivation(callId);
+    } on CallServiceException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: AppColors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Translation could not start: $e'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _onPauseTranslationPressed() async {
+    final svc = widget.callService;
+    final callId = widget.controller.session.callId;
+    if (svc == null || callId == null || callId.isEmpty) {
+      widget.controller.requestPauseTranslation();
+      return;
+    }
+    try {
+      await svc.requestTranslationPause(callId);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Pause error: $e'), behavior: SnackBarBehavior.floating),
+        );
+      }
+    }
+  }
+
+  Future<void> _onEndCallPressed() async {
+    final svc = widget.callService;
+    final callId = widget.controller.session.callId;
+    final invId = widget.controller.session.invitationId;
+
+    if (svc != null && svc is! UnavailableCallService && callId != null && callId.isNotEmpty) {
+      try {
+        if (widget.controller.callType == CallType.internet &&
+            widget.controller.status == CallStatus.waitingForApp &&
+            widget.controller.direction == CallDirection.outgoing &&
+            invId != null) {
+          await svc.cancelInternetInvitation(invId);
+          widget.controller.onCallEnded(reason: 'Invitation cancelled');
+          return;
+        }
+        await svc.endDualCall(
+          callId: callId,
+          callType: widget.controller.callType.apiValue,
+        );
+        return;
+      } catch (_) {
+        // Always still clean up local state cleanly on hangup
+      }
+    }
+    widget.controller.requestEndCall();
+    widget.controller.onCallEnded(reason: 'Disconnected by user');
+  }
 
   String _formatDuration(Duration duration) {
     final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
@@ -49,6 +257,7 @@ class ActiveCallScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
@@ -63,11 +272,11 @@ class ActiveCallScreen extends StatelessWidget {
           backgroundColor: AppColors.background,
           body: SafeArea(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 4),
 
                   // Top Header: Direction and Connection Status
                   Row(
@@ -103,20 +312,13 @@ class ActiveCallScreen extends StatelessWidget {
                               Container(
                                 width: 8,
                                 height: 8,
-                                decoration: BoxDecoration(
-                                  color: statusColor,
-                                  shape: BoxShape.circle,
-                                ),
+                                decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
                               ),
                               const SizedBox(width: 6),
                               Flexible(
                                 child: Text(
                                   session.status.displayName,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: statusColor,
-                                  ),
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: statusColor),
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
@@ -126,20 +328,50 @@ class ActiveCallScreen extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 4),
 
-                  // Counterpart Identifier & Call Duration
+                  // Transport Mode Pill
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.raisedSurface,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        session.callType.displayName,
+                        style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w500),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Counterpart & Call Timer
                   Center(
                     child: Column(
                       children: [
+                        Container(
+                          width: 60,
+                          height: 60,
+                          decoration: BoxDecoration(
+                            color: AppColors.raisedSurface,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: statusColor, width: 2),
+                          ),
+                          child: Icon(
+                            session.callType == CallType.internet ? Icons.wifi_calling_3 : Icons.person_outline,
+                            size: 30,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
                         Text(
-                          session.counterpartNumber.isEmpty ? 'Unknown Number' : session.counterpartNumber,
-                          textAlign: TextAlign.center,
+                          session.counterpartNumber.isNotEmpty ? session.counterpartNumber : 'Unknown Counterpart',
                           style: const TextStyle(
-                            fontSize: 26,
+                            fontSize: 22,
                             fontWeight: FontWeight.bold,
                             color: AppColors.textPrimary,
-                            letterSpacing: 1.1,
+                            letterSpacing: 0.4,
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -161,7 +393,7 @@ class ActiveCallScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 16),
 
                   // Language Direction Card
                   Card(
@@ -263,11 +495,11 @@ class ActiveCallScreen extends StatelessWidget {
                       ),
                     ),
 
-                  // Live Captions Area (Reserved for Phase 6 AI Pipeline)
+                  // Live Captions Area
                   Card(
                     child: Container(
-                      constraints: const BoxConstraints(minHeight: 120),
-                      padding: const EdgeInsets.all(16),
+                      constraints: const BoxConstraints(minHeight: 96),
+                      padding: const EdgeInsets.all(14),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -296,7 +528,7 @@ class ActiveCallScreen extends StatelessWidget {
                               padding: const EdgeInsets.symmetric(horizontal: 16),
                               child: Text(
                                 controller.isTranslated
-                                    ? 'AI translation active. Live spoken turns will appear here once audio pipeline is connected in Phase 6.'
+                                    ? 'AI translation active. Live spoken turns appear here via encrypted room data channel without server storage.'
                                     : 'Call connected in pass-through mode. Tap "Start Translation" below to activate real-time speech translation.',
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(
@@ -317,9 +549,7 @@ class ActiveCallScreen extends StatelessWidget {
                   if (!isTerminated) ...[
                     if (controller.isTranslated)
                       ElevatedButton.icon(
-                        onPressed: session.isPendingOperation
-                            ? null
-                            : () => controller.requestPauseTranslation(),
+                        onPressed: session.isPendingOperation ? null : _onPauseTranslationPressed,
                         icon: session.isPendingOperation
                             ? const SizedBox(
                                 width: 16,
@@ -339,9 +569,7 @@ class ActiveCallScreen extends StatelessWidget {
                       )
                     else
                       ElevatedButton.icon(
-                        onPressed: (!isConnected || session.isPendingOperation)
-                            ? null
-                            : () => controller.requestTranslate(),
+                        onPressed: (!isConnected || session.isPendingOperation) ? null : _onStartTranslationPressed,
                         icon: session.isPendingOperation
                             ? const SizedBox(
                                 width: 16,
@@ -373,7 +601,9 @@ class ActiveCallScreen extends StatelessWidget {
                       Expanded(
                         child: _AudioButton(
                           icon: controller.isMicrophoneMuted ? Icons.mic_off : Icons.mic_off_outlined,
-                          label: controller.isMicrophoneMuted ? 'Muted' : 'Mute',
+                          label: controller.liveKitService == null
+                              ? 'Mute (Pending)'
+                              : (controller.isMicrophoneMuted ? 'Muted' : 'Mute'),
                           isPending: controller.liveKitService == null,
                           unavailableReason: 'Microphone mute control pending Phase 3 audio integration',
                           onPressed: () {
@@ -394,7 +624,9 @@ class ActiveCallScreen extends StatelessWidget {
                       Expanded(
                         child: _AudioButton(
                           icon: controller.isSpeakerphoneOn ? Icons.volume_up : Icons.volume_up_outlined,
-                          label: controller.isSpeakerphoneOn ? 'Speaker' : 'Earpiece',
+                          label: controller.liveKitService == null
+                              ? 'Speaker (Pending)'
+                              : (controller.isSpeakerphoneOn ? 'Speaker' : 'Earpiece'),
                           isPending: controller.liveKitService == null,
                           unavailableReason: 'Speakerphone route control pending Phase 3 audio integration',
                           onPressed: () {
@@ -414,12 +646,12 @@ class ActiveCallScreen extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 16),
 
                   // Primary End Call / Dismiss Action
                   if (isTerminated)
                     OutlinedButton(
-                      onPressed: onReturnHome,
+                      onPressed: widget.onReturnHome ?? () => Navigator.of(context).maybePop(),
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size(double.infinity, 50),
                         side: const BorderSide(color: AppColors.border),
@@ -428,12 +660,7 @@ class ActiveCallScreen extends StatelessWidget {
                     )
                   else
                     ElevatedButton.icon(
-                      onPressed: session.status == CallStatus.ending
-                          ? null
-                          : () {
-                              controller.requestEndCall();
-                              controller.onCallEnded(reason: 'Disconnected by user');
-                            },
+                      onPressed: session.status == CallStatus.ending ? null : _onEndCallPressed,
                       icon: const Icon(Icons.call_end, size: 22),
                       label: Text(session.status == CallStatus.ending ? 'Ending...' : 'End Call'),
                       style: ElevatedButton.styleFrom(
@@ -470,31 +697,31 @@ class _AudioButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          onPressed: onPressed,
-          icon: Icon(icon, color: AppColors.textMuted),
-          tooltip: isPending ? unavailableReason : label,
-          style: IconButton.styleFrom(
-            backgroundColor: AppColors.surface,
-            minimumSize: const Size(48, 48),
-            shape: RoundedRectangleBorder(
+    return Tooltip(
+      message: unavailableReason,
+      child: Opacity(
+        opacity: isPending ? 0.55 : 1.0,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
               borderRadius: BorderRadius.circular(16),
-              side: const BorderSide(color: AppColors.border),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, color: AppColors.textPrimary, size: 24),
+                const SizedBox(height: 6),
+                Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              ],
             ),
           ),
         ),
-        const SizedBox(height: 4),
-        Text(
-          isPending ? '$label (Pending)' : label,
-          style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-        ),
-      ],
+      ),
     );
   }
 }
