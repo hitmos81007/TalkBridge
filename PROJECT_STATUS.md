@@ -1,8 +1,8 @@
 # TalkBridge Project Status
 
 **Current Date:** 2026-11-26  
-**Current Phase:** Phase 6 — Real-Time AI Pipeline & LiveKit Worker Integration (Hours 37–66)  
-**Overall Status:** AMBER / PARTIAL (Sarvam Saaras v4 + Mayura v1 + Bulbul v4 Flash bidirectional worker & LiveKit Cloud two-room `TRANSLATED` smoke PASS; Exotel Dynamic SIP v2 & Physical Android phone testing remain BLOCKED / PENDING)
+**Current Phase:** Sprint 6 Complete — Dual Calling Modes (`internet` & `regular_number`) & Real Call Control Ready for Physical Device Testing  
+**Overall Status:** AMBER / PARTIAL (Mode A Internet Call & Mode B Regular Number Call end-to-end software stack, DB migration `003`, LiveKit `-app <-> -peer` FFI-clean media, dual AI consent gates, FCM/polling incoming signalling, and Android debug APK `232 MB` ALL PASS; Physical Two-Phone Android Testing PENDING attachment; Exotel SIP v2 PSTN calling PROVIDER_BLOCKED)
 
 ---
 
@@ -16,8 +16,8 @@
 | **Phase 4** | **Exotel/LiveKit PSTN** | **25–30** | **PARTIAL (Blocked by Exotel SIP entitlement; Code & Bridge Complete)** | **Hour 30** |
 | **Phase 5** | **Call Control & Isolated Worker** | **31–42** | **COMPLETE (Core control plane, webhooks & two-room worker verified)** | **Hour 42** |
 | **Phase 6** | **Real-Time AI Pipeline** | **43–66** | **PARTIAL (Saaras/Mayura/Bulbul bidirectional pipeline + LiveKit Cloud synthetic smoke PASS; real human voice/PSTN pending)** | **Hour 66** |
-| Phase 7 | Outgoing App Call | 67–72 | PENDING | Hour 72 |
-| Phase 8 | Incoming DID Call | 73–84 | PENDING | Hour 84 |
+| Phase 7 | Outgoing App Call (Mode B SIP + Mode A Internet) | 67–72 | **PARTIAL (Mobile HTTP CallControl + Internet Call Complete; Exotel PSTN SIP BLOCKED)** | Hour 72 |
+| Phase 8 | Incoming Signalling & Mid-Call Consent/Translation | 73–84 | **PARTIAL (FCM + Foreground Polling + Accept/Decline + Dual Consent Complete; Hardware Phone Test PENDING)** | Hour 84 |
 | Phase 9 | Supporting Features & Hardening | 85–96 | PENDING | Hour 96 |
 | Phase 10 | Validation, Release & Demo | 97–120 | PENDING | Hour 120 |
 
@@ -176,9 +176,15 @@
   - 25 worker tests passing; 80 backend tests passing (74 unit + 6 live DB); 123 Flutter tests passing.
   - Committed (`e33427c`, `e776276`, `233142e`, `81ed223`, `f0403dd`) and pushed to `origin/main`.
 
+- [x] **Task 6.1 (Sprint 6 — Dual Calling Modes + Call Control):**
+  - Dual call transports (`internet` via `-app` <-> `-peer` rooms; `regular_number` via `-app` <-> `-pstn` rooms) with Alembic `003_dual_call_invitations` applied live to Supabase PG 17.12 (7 RLS tables).
+  - Privacy-first user discovery via rotatable `TB-XXXX-XXXX` invite codes, expiring one-time invitations, role-scoped LiveKit JWTs, worker coordinator, dual AI translation consent gates, and `HttpCallService` + `CallSignallingController` mobile UI.
+  - Eliminated LiveKit Python SDK `livekit_ffi` unknown-handle warning via `unpublish_track -> room.disconnect -> AudioSource.aclose` teardown ordering (`0` warnings observed live on LiveKit Cloud).
+  - Verified Flutter `127/127` tests (`flutter analyze` clean, `app-debug.apk` `232,272,290` bytes), Worker `29/29` tests, and Backend `87/87` tests (`81` unit + `6` live DB integration).
+
 ---
 
-## 3. Pending Milestones & Blockers in Phases 4–6
+## 3. Pending Milestones & Blockers in Phases 4–8
 
 - [ ] **Exotel Dynamic SIP Trunk Provisioning:** Exotel account is `Trial` (`api.exotel.com`) and rejects `/v2/accounts/{sid}/trunks` with HTTP 400 (`Exotel API Version v2 not supported`). Requires KYC upgrade / Dynamic SIP enablement & LiveKit inbound/outbound SIP trunk provisioning.
 - [ ] **Live Human Speech Evaluation & Physical Device Testing:** Real 20-utterance human Tamil/Telugu voice evaluation, Android handset WebRTC audio verification, and live inbound/outbound PSTN smoke calls pending Exotel SIP entitlement + physical Android device (`adb devices`).

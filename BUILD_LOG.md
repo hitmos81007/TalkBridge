@@ -723,3 +723,41 @@ This document tracks all implementation steps, test executions, commands, and op
 - **Mobile:** `flutter test --no-pub` (**123/123 passed** in 23s); no mobile source files modified.
 
 ---
+
+
+## Task 6.1 (Sprint 6 Checkpoints 0–10): Dual Calling Modes (`internet` & `regular_number`) + Mobile Call Control + Notification Signalling
+
+- **Date:** 2026-11-26
+- **Status:** PARTIAL / PASS FOR SOFTWARE & CLOUD MEDIA (Mode A Internet Call backend/worker/mobile lifecycle, Alembic `003_dual_call_invitations` live migration, `0` FFI cleanup warning on LiveKit Cloud `-app <-> -peer` smoke, dual AI consent gates, incoming notification signalling & APK build PASS; Two-Phone Physical Android hardware test & Exotel SIP PSTN dialing PENDING / PROVIDER_BLOCKED)
+- **Phase:** Phase 7–8 Core Dual-Mode Architecture & Real Call Control
+- **Commits:**
+  - `887bb14` (`docs(audit): add implementation coverage matrix against 120h roadmap`)
+  - `61ff2d5` (`feat(calling): add secure internet call invitations`)
+  - `57fccf4` (`feat(backend): implement internet calling lifecycle`)
+  - `d06de9f` (`feat(worker): support internet and PSTN call transports`)
+  - `4ec2c5b` (`feat(mobile): integrate dual calling modes`)
+  - `bd13289` (`feat(notifications): connect incoming internet call signalling`)
+
+### Changes Made:
+1. **Checkpoint 0 — Coverage Audit (`IMPLEMENTATION_COVERAGE.md`):**
+   - Audited Hours 1–120 against `TalkBridge_Vibe_Coding_Docs/docs/06_IMPLEMENTATION_PLAN.md` and `HOUR_BY_HOUR_120H.md`, distinguishing `IMPLEMENTED`, `UNIT_TESTED`, `INTEGRATION_VERIFIED`, `PROVIDER_BLOCKED`, and `NOT_IMPLEMENTED`.
+2. **Checkpoint 1 & 2 — Dual Call Transport Schema & Secure Discovery (`alembic/versions/003_dual_call_mode_and_invitations.py`, `app/models/`, `app/api/routes/devices.py`, `app/services/livekit_service.py`):**
+   - Added `call_type` (`internet` | `regular_number`), `peer_device_id`, `peer_room_name` (`tb-call-{id}-peer`), `caller_webrtc_connected_at`, `peer_webrtc_connected_at`, `peer_consent_confirmed_at`, and `worker_status` to `call_sessions`, plus made `callee_e164` and `pstn_room_name` nullable for non-PSTN Internet Calls.
+   - Added non-guessable, rotatable `invite_code` (`TB-XXXX-XXXX`) to `app_devices` + `POST /v1/devices/{id}/invite-code/rotate` (strict device ownership `403`, zero public user directory).
+   - Created `call_invitations` table with no-self-call, language-pair, status, and idempotency constraints plus PostgreSQL RLS enabled; applied migration `003_dual_call_invitations` live to Supabase PG 17.12.
+   - Implemented `generate_peer_room_token` strictly scoped to `-peer` room, isolated from `-app` and `-pstn`.
+3. **Checkpoint 3 & 6 Backend — Internet Calling Lifecycle & Worker Coordinator (`app/services/internet_call_service.py`, `worker_manager.py`, `push_dispatcher.py`, `app/api/routes/internet_calls.py`):**
+   - Implemented `POST /v1/internet-calls/invitations`, `GET /invitations/pending` (with auto-expiry), atomic one-time `POST /invitations/{id}/accept` (returns `-peer` token, transitions to `connecting` without fabricating `active`), `decline`, `cancel`, dual WebRTC connection confirmation (`POST /{id}/connected` activating call only after both connected), dual consent (`POST /{id}/consent`), `POST /{id}/mode` (fail-closed `400`/`503`), secret-protected worker callback (`POST /{id}/worker-status`), role-scoped tokens (`POST /{id}/token`), and teardown (`POST /{id}/end`).
+4. **Checkpoint 5 — Worker Dual-Transport & LiveKit FFI Cleanup Fix (`services/worker/app/`):**
+   - Extended `validate_isolated_room_pair`, `mint_worker_room_token`, `BidirectionalInterpreterWorker`, and `main.py` (`--call-type internet|regular_number`) to support `-app <-> -peer` (`STANDARD`) alongside `-app <-> -pstn` (`SIP`), plus `announce_pstn_consent_notice()`.
+   - Fixed `LiveKitRoomEndpoint.disconnect()` to unpublish local track and call `await self._room.disconnect()` before `await self._audio_source.aclose()`, eliminating `Attempted to drop unknown FFI handle` warnings cleanly.
+5. **Checkpoint 4 & 7 — Mobile Dual-Mode Experience & Signalling (`apps/mobile/`):**
+   - Updated `DeviceIdentity`, `DeviceRegistrationService`, `DeviceController`, and `SettingsScreen` to persist, copy, and rotate shareable `TB-XXXX-XXXX` invite codes.
+   - Implemented `HttpCallService`, extended `CallController` / `CallSession` / `CallState` (`CallType.regularNumber` & `CallType.internet`), added explicit `AI Translation Consent` confirmation dialog in `ActiveCallScreen`, added Dual Mode Selector (`Regular Number` / `Internet Call`) + Incoming Invitation Banner in `CallHomeScreen`, and connected `CallSignallingController` (FCM + foreground polling) in `TalkBridgeApp`.
+
+### Verification Summary:
+- **Flutter Mobile:** `flutter pub get`, `flutter analyze --no-pub` (`No issues found!` in 53.0s), `flutter test --no-pub` (**127/127 passed**), `flutter build apk --debug` (`app-debug.apk`, `232,272,290` bytes in 91.0s), `flutter devices` (`0` physical Android phones attached).
+- **Worker:** `ruff check .` (0 issues), `ruff format --check .` (17 files clean), `pytest -v` (**29/29 passed** in 5.07s); LiveKit Cloud `-app <-> -peer` passthrough smoke (`forwarded_passthrough=8`, `peer_rx_frames=5`, `rooms_isolated=True`, `0` unknown FFI handle warnings).
+- **Backend:** Verified live migration `003_dual_call_invitations` on Supabase PG 17.12, `uv sync --frozen` (`54` packages), `ruff check .` (0 issues), `ruff format --check .` (56 files clean), `pytest -m "not integration"` (**81/81 passed** in 139.85s), and `pytest -m integration` (**6/6 live PostgreSQL tests passed** in 12.96s) — **87/87 total backend tests passing**.
+
+---
