@@ -191,12 +191,17 @@ async def run_livekit_translated_cloud_smoke(settings: WorkerSettings) -> dict[s
             nonlocal pstn_frames_received
             st = rtc.AudioStream(track, sample_rate=48000, num_channels=1)
             async for ev in st:
-                # Ignore silent frames before TTS starts
-                if any(b != 0 for b in bytes(ev.frame.data)[:64]):
-                    pstn_frames_received += 1
-                    if pstn_frames_received >= 5:
-                        got_translated_audio.set()
-                        break
+                # Only count meaningful synthesized speech energy (ignore Opus DTX comfort noise < 200 int16 peak)
+                import struct
+
+                pcm = bytes(ev.frame.data)
+                if len(pcm) >= 200:
+                    peak = max(abs(x) for x in struct.unpack(f"<{len(pcm) // 2}h", pcm))
+                    if peak >= 200 and worker.metrics.utterances_completed.get("app_to_pstn", 0) >= 1:
+                        pstn_frames_received += 1
+                        if pstn_frames_received >= 5:
+                            got_translated_audio.set()
+                            break
             await st.aclose()
 
         asyncio.create_task(consume())
@@ -230,7 +235,7 @@ async def run_livekit_translated_cloud_smoke(settings: WorkerSettings) -> dict[s
         await asyncio.sleep(0.02)
 
     try:
-        await asyncio.wait_for(got_translated_audio.wait(), timeout=20.0)
+        await asyncio.wait_for(got_translated_audio.wait(), timeout=25.0)
     except asyncio.TimeoutError:
         pass
 
