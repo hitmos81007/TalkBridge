@@ -269,7 +269,8 @@ class InProcessWorkerCoordinator(WorkerCoordinator):
                 )
             )
             if should_spawn:
-                worker_dir = Path(__file__).resolve().parents[3] / "worker"
+                configured_dir = os.environ.get("WORKER_SERVICE_DIR", "").strip()
+                worker_dir = Path(configured_dir) if configured_dir else Path(__file__).resolve().parents[3] / "worker"
                 python_exe = resolve_worker_python(worker_dir)
                 backend_url = self._effective_backend_url(settings)
                 if self._command_builder is not None:

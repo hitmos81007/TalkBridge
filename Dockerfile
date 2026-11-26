@@ -1,8 +1,7 @@
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    UV_SYSTEM_PYTHON=1
+    PYTHONUNBUFFERED=1
 
 # Install runtime dependencies (curl for HEALTHCHECK).
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -17,7 +16,7 @@ RUN useradd --create-home --shell /bin/bash talkbridge
 WORKDIR /app
 
 # Install backend dependencies (layer-cached before source copy).
-COPY services/backend/pyproject.toml services/backend/uv.lock /app/services/backend/
+COPY services/backend/pyproject.toml services/backend/uv.lock services/backend/README.md /app/services/backend/
 RUN cd /app/services/backend && uv sync --frozen --no-dev
 
 # Install worker dependencies (layer-cached before source copy).
