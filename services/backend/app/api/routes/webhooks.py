@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.schemas.webhook import WebhookAckResponse
+from app.services.push_dispatcher import FcmHttpV1PushDispatcher
 from app.services.webhook_service import (
+    dispatch_inbound_pstn_push_if_waiting,
     process_exotel_webhook,
     process_livekit_webhook,
     stop_worker_if_terminal,
@@ -46,6 +48,13 @@ async def receive_livekit_webhook(
     )
     if ack.status == "processed":
         await stop_worker_if_terminal(db, ack.call_id, worker_coordinator=worker_coordinator)
+        if ack.call_id is not None and "bootstrapped" in (ack.detail or "").lower():
+            await dispatch_inbound_pstn_push_if_waiting(
+                db,
+                ack.call_id,
+                settings=settings,
+                push_dispatcher=FcmHttpV1PushDispatcher(settings=settings),
+            )
     return ack
 
 

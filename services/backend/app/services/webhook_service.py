@@ -785,3 +785,43 @@ def process_exotel_webhook(
         external_event_id=external_event_id,
         call_id=session.id,
     )
+
+
+async def dispatch_inbound_pstn_push_if_waiting(
+    db: Session | None,
+    call_id: uuid.UUID,
+    *,
+    settings: Settings,
+    push_dispatcher: Any,
+) -> bool:
+    """
+    Dispatches a metadata-only FCM wakeup for a newly bootstrapped inbound Mode B DID session.
+    Safe no-op when FCM server credentials or device push tokens are absent.
+    """
+    from datetime import timedelta
+
+    from app.services.push_dispatcher import IncomingCallSignal
+
+    session = _find_session_by_room_or_provider_id(db, settings, room_name=None, provider_call_id=None)
+    if db is not None:
+        session = db.get(CallSession, call_id)
+    elif str(call_id) in _dev_sessions:
+        session = _dev_sessions[str(call_id)]
+
+    if session is None or session.direction != "incoming" or session.status != "waiting_for_app":
+        return False
+
+    signal = IncomingCallSignal(
+        recipient_device_id=session.device_id,
+        call_id=session.id,
+        invitation_id=None,
+        call_type="regular_number",
+        caller_label=session.caller_e164 or "Regular Phone Caller",
+        my_language=session.my_language,
+        other_language=session.other_language,
+        expires_at=datetime.now(UTC) + timedelta(seconds=60),
+    )
+    try:
+        return bool(await push_dispatcher.send_incoming_call_signal(signal=signal, db=db))
+    except Exception:
+        return False

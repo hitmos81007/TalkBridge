@@ -95,6 +95,8 @@ apps/mobile/android/app/build/
 **/android/app/build/
 *.keystore
 *.jks
+key.properties
+service_account*.json
 
 # IDE and Editor Temp Files
 .idea/
