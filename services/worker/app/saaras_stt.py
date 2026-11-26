@@ -328,7 +328,8 @@ class SarvamSaarasSttClient(SaarasSttClient):
                         await self._on_error("STT_RECONNECT_EXHAUSTED", "Saaras STT retries exhausted")
                     break
                 self.reconnect_count += 1
-                await asyncio.sleep(self.config.reconnect_backoff_s * attempt)
+                backoff_s = min(8.0, self.config.reconnect_backoff_s * (2 ** (attempt - 1)))
+                await asyncio.sleep(backoff_s)
             finally:
                 self._active_ws = None
 

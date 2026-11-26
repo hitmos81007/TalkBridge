@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import '../db/transcript_database.dart';
 import '../models/call_session.dart';
 import '../models/call_state.dart';
 import '../models/caption_event.dart';
@@ -14,7 +15,9 @@ class CallController extends ChangeNotifier {
   Timer? _durationTimer;
   final LiveKitConnectionService? liveKitService;
   final PermissionService? permissionService;
+  final TranscriptRepository? transcriptRepository;
   void Function(String callId)? onLocalWebRtcConnected;
+  bool _isReconnecting = false;
   StreamSubscription<RoomConnectionState>? _liveKitSub;
   StreamSubscription<bool>? _micSub;
   StreamSubscription<bool>? _speakerSub;
@@ -26,6 +29,7 @@ class CallController extends ChangeNotifier {
     CallSession? initialSession,
     this.liveKitService,
     this.permissionService,
+    this.transcriptRepository,
     this.onLocalWebRtcConnected,
   }) : _session = initialSession ?? CallSession.idle() {
     _initLiveKitListeners();
@@ -89,6 +93,9 @@ class CallController extends ChangeNotifier {
           _captions.removeAt(0);
         }
       }
+      if (caption.isFinal) {
+        _persistFinalCaption(caption);
+      }
       notifyListeners();
     });
 
@@ -110,6 +117,7 @@ class CallController extends ChangeNotifier {
   }
 
   List<CaptionEntry> get captions => List.unmodifiable(_captions);
+  bool get isReconnecting => _isReconnecting;
 
   CallSession get session => _session;
   CallType get callType => _session.callType;
@@ -200,6 +208,7 @@ class CallController extends ChangeNotifier {
   /// NOTE: This marks WebRTC transport ready, but DOES NOT confirm that PSTN leg is answered!
   bool onWebRtcConnected() {
     if (isTerminated) return false;
+    _isReconnecting = false;
     _session = _session.copyWith(isWebRtcConnected: true);
     notifyListeners();
 
@@ -209,9 +218,10 @@ class CallController extends ChangeNotifier {
     return true;
   }
 
-  /// Reconnection state handling
+  /// Reconnection state handling (e.g. Wi-Fi to cellular handoff)
   void onWebRtcReconnecting() {
     if (isTerminated) return;
+    _isReconnecting = true;
     notifyListeners();
   }
 
@@ -609,6 +619,7 @@ class CallController extends ChangeNotifier {
     if (isEnded) return true; // Idempotent
     if (isFailed || isExpired) return false; // Do not resurrect failed or expired call
 
+    _isReconnecting = false;
     _stopDurationTimer();
     liveKitService?.disconnect();
     _session = _session.copyWith(
@@ -617,6 +628,7 @@ class CallController extends ChangeNotifier {
       endedAt: DateTime.now(),
       isPendingOperation: false,
     );
+    _persistCallSummary();
     notifyListeners();
     return true;
   }
@@ -626,6 +638,7 @@ class CallController extends ChangeNotifier {
     if (isFailed) return true; // Idempotent
     if (isEnded || isExpired) return false; // Do not resurrect ended or expired call
 
+    _isReconnecting = false;
     _stopDurationTimer();
     liveKitService?.disconnect();
     _session = _session.copyWith(
@@ -634,8 +647,59 @@ class CallController extends ChangeNotifier {
       endedAt: DateTime.now(),
       isPendingOperation: false,
     );
+    _persistCallSummary();
     notifyListeners();
     return true;
+  }
+
+  Future<void> _persistCallSummary() async {
+    final repo = transcriptRepository;
+    final callId = _session.callId;
+    if (repo == null || callId == null || callId.isEmpty) return;
+    await repo.upsertCallRecord(
+      CallTranscriptRecord(
+        callId: callId,
+        counterpartLabel: _session.counterpartNumber,
+        callType: _session.callType.apiValue,
+        direction: _session.direction.name,
+        myLanguage: _session.myLanguage,
+        otherLanguage: _session.otherLanguage,
+        startedAt: _session.startedAt ?? DateTime.now(),
+        endedAt: _session.endedAt,
+        durationSeconds: _session.duration.inSeconds,
+      ),
+    );
+  }
+
+  Future<void> _persistFinalCaption(CaptionEntry caption) async {
+    final repo = transcriptRepository;
+    final callId = _session.callId;
+    if (repo == null || callId == null || callId.isEmpty) return;
+    await repo.upsertCallRecord(
+      CallTranscriptRecord(
+        callId: callId,
+        counterpartLabel: _session.counterpartNumber,
+        callType: _session.callType.apiValue,
+        direction: _session.direction.name,
+        myLanguage: _session.myLanguage,
+        otherLanguage: _session.otherLanguage,
+        startedAt: _session.startedAt ?? DateTime.now(),
+        endedAt: _session.endedAt,
+        durationSeconds: _session.duration.inSeconds,
+      ),
+    );
+    await repo.saveFinalUtterance(
+      TranscriptEntryRecord(
+        utteranceId: caption.utteranceId,
+        callId: callId,
+        direction: caption.direction,
+        sourceLanguage: caption.sourceLanguage,
+        targetLanguage: caption.targetLanguage,
+        sourceText: caption.sourceText,
+        translatedText: caption.translatedText,
+        createdAt: caption.receivedAt,
+      ),
+    );
   }
 
   /// Resets controller back to idle after call termination.

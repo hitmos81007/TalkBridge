@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../app/app_theme.dart';
 import '../../controllers/call_controller.dart';
 import '../../models/call_state.dart';
 import '../../models/language_preferences.dart';
 import '../../services/call_service.dart';
+import '../../services/permission_service.dart';
 
 /// Screen representing an active, ringing, waiting, or terminating call session
 /// for both Mode A (Internet Call) and Mode B (Regular Number Call).
@@ -222,6 +224,47 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     }
     widget.controller.requestEndCall();
     widget.controller.onCallEnded(reason: 'Disconnected by user');
+  }
+
+  Future<void> _onShareLocationPressed() async {
+    final perms = widget.controller.permissionService;
+    if (perms != null) {
+      var status = await perms.checkLocationPermission();
+      if (status != AppPermissionStatus.granted) {
+        status = await perms.requestLocationPermission();
+      }
+      if (status != AppPermissionStatus.granted) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Location permission is required to share your map location.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+    }
+
+    final uri = Uri.parse('https://www.google.com/maps/search/?api=1&query=My+Location');
+    try {
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not open Google Maps on this device.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not open Google Maps on this device.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   String _formatDuration(Duration duration) {
@@ -712,8 +755,44 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
                           },
                         ),
                       ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _AudioButton(
+                          icon: Icons.location_on_outlined,
+                          label: 'Location',
+                          isPending: false,
+                          unavailableReason: 'Open Google Maps to share your location',
+                          onPressed: _onShareLocationPressed,
+                        ),
+                      ),
                     ],
                   ),
+                  if (controller.isReconnecting) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: AppColors.warning.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.warning.withValues(alpha: 0.5)),
+                      ),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.warning),
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            'Reconnecting audio...',
+                            style: TextStyle(color: AppColors.warning, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 16),
 
                   // Primary End Call / Dismiss Action

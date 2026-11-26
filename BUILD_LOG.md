@@ -801,3 +801,21 @@ This document tracks all implementation steps, test executions, commands, and op
 - **Worker:** `ruff check .` & `ruff format --check .` clean; `pytest -q` (**30 passed**).
 - **Backend:** `ruff check .` & `ruff format --check .` clean; `pytest -m "not integration"` (**89 passed**), `pytest -m integration` (**6 passed**) — **95 total passed**.
 - **Flutter:** `flutter analyze --no-pub` (`No issues found`), `flutter test --no-pub` (**132 passed**).
+
+
+## 2026-11-26 — Sprint 8 (Phase 9): Local Transcript Persistence, Location Share & Network Resilience
+- **Status:** COMPLETE (Unit/Widget Tested across Mobile, Worker, and Backend; Physical Device Testing Pending)
+- **Changes Made:**
+  1. **Local SQLite Transcript Persistence (`apps/mobile/lib/db/transcript_database.dart`, `call_controller.dart`, `history_screen.dart`, `talkbridge_app.dart`):**
+     - Added `sqflite`, `path`, and `url_launcher` to `pubspec.yaml`.
+     - Created `TranscriptRepository` (`SqfliteTranscriptRepository` + `InMemoryTranscriptRepository`) storing call summaries and finalized utterances strictly on-device.
+     - Wired `CallController` to persist only finalized (`isFinal == true`) captions and call summaries; updated `HistoryScreen` with expandable call transcripts, refresh, swipe-to-delete, and clear-all GDPR deletion.
+  2. **On-Demand Location Permission & Google Maps Share (`AndroidManifest.xml`, `permission_service.dart`, `active_call_screen.dart`):**
+     - Added `ACCESS_COARSE_LOCATION` / `ACCESS_FINE_LOCATION` permissions, `checkLocationPermission()` / `requestLocationPermission()`, and an in-call **Location** action launching Google Maps.
+  3. **Network Resilience Hardening (`services/worker/app/saaras_stt.py`, `apps/mobile/lib/controllers/call_controller.dart`, `active_call_screen.dart`):**
+     - Upgraded `SarvamSaarasSttClient` WebSocket reconnect delay to capped exponential backoff (`min(8.0, base * 2^(attempt-1))`).
+     - Added `CallController.isReconnecting` state and `Reconnecting audio...` banner in `ActiveCallScreen`.
+- **Verification Summary:**
+  - **Worker:** `ruff check .` & `ruff format --check .` clean; `pytest -q` (**30 passed**).
+  - **Backend:** `ruff check .` & `ruff format --check .` clean; `pytest -m "not integration" -q` (**89 passed**).
+  - **Flutter:** `flutter analyze --no-pub` (`No issues found!`); `flutter test --no-pub` (**136 passed**).

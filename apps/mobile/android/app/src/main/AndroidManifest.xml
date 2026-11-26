@@ -10,6 +10,10 @@
     <!-- Notification permission for incoming calls (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- On-demand location permission for Google Maps location sharing -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
     <application
         android:label="TalkBridge"
         android:name="${applicationName}"

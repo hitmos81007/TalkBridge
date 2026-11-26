@@ -32,6 +32,12 @@ abstract class PermissionService {
   /// Request notification permission from the user.
   Future<AppPermissionStatus> requestNotificationPermission();
 
+  /// Check current location permission status without requesting.
+  Future<AppPermissionStatus> checkLocationPermission();
+
+  /// Request on-demand location permission from the user.
+  Future<AppPermissionStatus> requestLocationPermission();
+
   /// Open application settings page in system settings.
   Future<bool> openAppSettings();
 }
@@ -65,6 +71,18 @@ class DevicePermissionService implements PermissionService {
   }
 
   @override
+  Future<AppPermissionStatus> checkLocationPermission() async {
+    final status = await ph.Permission.locationWhenInUse.status;
+    return _mapStatus(status);
+  }
+
+  @override
+  Future<AppPermissionStatus> requestLocationPermission() async {
+    final status = await ph.Permission.locationWhenInUse.request();
+    return _mapStatus(status);
+  }
+
+  @override
   Future<bool> openAppSettings() async {
     return ph.openAppSettings();
   }
@@ -90,13 +108,16 @@ class DevicePermissionService implements PermissionService {
 class FakePermissionService implements PermissionService {
   AppPermissionStatus microphoneStatus;
   AppPermissionStatus notificationStatus;
+  AppPermissionStatus locationStatus;
   bool appSettingsOpened = false;
   int microphoneRequestCount = 0;
   int notificationRequestCount = 0;
+  int locationRequestCount = 0;
 
   FakePermissionService({
     this.microphoneStatus = AppPermissionStatus.denied,
     this.notificationStatus = AppPermissionStatus.denied,
+    this.locationStatus = AppPermissionStatus.denied,
   });
 
   @override
@@ -119,6 +140,17 @@ class FakePermissionService implements PermissionService {
   Future<AppPermissionStatus> requestNotificationPermission() async {
     notificationRequestCount++;
     return notificationStatus;
+  }
+
+  @override
+  Future<AppPermissionStatus> checkLocationPermission() async {
+    return locationStatus;
+  }
+
+  @override
+  Future<AppPermissionStatus> requestLocationPermission() async {
+    locationRequestCount++;
+    return locationStatus;
   }
 
   @override

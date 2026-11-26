@@ -4,6 +4,7 @@ import '../controllers/call_controller.dart';
 import '../controllers/call_signalling_controller.dart';
 import '../controllers/device_controller.dart';
 import '../controllers/preferences_controller.dart';
+import '../db/transcript_database.dart';
 import '../screens/call/call_home_screen.dart';
 import '../screens/history/history_screen.dart';
 import '../screens/onboarding/welcome_screen.dart';
@@ -106,6 +107,7 @@ class _TalkBridgeAppState extends State<TalkBridgeApp> {
       _callController = CallController(
         liveKitService: _liveKitService,
         permissionService: widget.permissionService,
+        transcriptRepository: SqfliteTranscriptRepository(),
       );
       _internalCallController = true;
     }
@@ -311,7 +313,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         callController: widget.callController,
         signallingController: widget.signallingController,
       ),
-      const HistoryScreen(),
+      HistoryScreen(
+        transcriptRepository: widget.callController?.transcriptRepository,
+      ),
       SettingsScreen(permissionService: widget.permissionService),
     ];
   }
