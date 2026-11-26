@@ -48,6 +48,12 @@ class AppDevice(Base):
     phone_e164: Mapped[str | None] = mapped_column(String, nullable=True)
     assigned_did_e164: Mapped[str | None] = mapped_column(String, nullable=True)
     display_name: Mapped[str | None] = mapped_column(String, nullable=True)
+    invite_code: Mapped[str | None] = mapped_column(
+        String(24),
+        nullable=True,
+        unique=True,
+        index=True,
+    )
     status: Mapped[str] = mapped_column(
         String,
         nullable=False,
@@ -81,6 +87,7 @@ class AppDevice(Base):
     call_sessions: Mapped[list["CallSession"]] = relationship(
         "CallSession",
         back_populates="device",
+        foreign_keys="CallSession.device_id",
     )
 
     __table_args__ = (

@@ -70,6 +70,10 @@ def register_dev_call_session(session: CallSession) -> None:
     """Helper for testing or development when database is unconfigured."""
     if session.created_at is None:
         session.created_at = datetime.now(UTC)
+    if not getattr(session, "call_type", None):
+        session.call_type = "regular_number"
+    if not getattr(session, "worker_status", None):
+        session.worker_status = "idle"
     _dev_sessions[str(session.id)] = session
 
 
@@ -322,9 +326,11 @@ async def initiate_outgoing_call(
     session = CallSession(
         id=session_id,
         device_id=device.id,
+        call_type="regular_number",
         direction="outgoing",
         status="created",
         mode="passthrough",
+        worker_status="idle",
         my_language=payload.my_language,
         other_language=payload.other_language,
         caller_e164=settings.EXOTEL_DID_E164,

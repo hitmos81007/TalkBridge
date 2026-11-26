@@ -24,13 +24,18 @@ DEFAULT_TOKEN_TTL = timedelta(minutes=15)  # 900 seconds short-lived token
 
 
 def get_app_room_name(session_id: uuid.UUID) -> str:
-    """Returns canonical isolated room name for mobile application client."""
+    """Returns canonical isolated room name for initiating mobile application client."""
     return f"tb-call-{session_id}-app"
 
 
 def get_pstn_room_name(session_id: uuid.UUID) -> str:
     """Returns canonical isolated room name for PSTN SIP trunk / telephony gateway."""
     return f"tb-call-{session_id}-pstn"
+
+
+def get_peer_room_name(session_id: uuid.UUID) -> str:
+    """Returns canonical isolated room name for Mode A Internet Call recipient app client."""
+    return f"tb-call-{session_id}-peer"
 
 
 def generate_app_room_token(
@@ -74,6 +79,44 @@ def generate_app_room_token(
     return room_name, token
 
 
+def generate_peer_room_token(
+    api_key: str,
+    api_secret: str,
+    session_id: uuid.UUID,
+    peer_device_id: uuid.UUID,
+    display_name: str | None = None,
+    ttl: timedelta = DEFAULT_TOKEN_TTL,
+) -> tuple[str, str]:
+    """
+    Generates a least-privilege short-lived JWT token scoped EXCLUSIVELY to the Internet Peer room.
+    Under NO circumstances will this token grant access to the -app or -pstn rooms.
+    """
+    room_name = get_peer_room_name(session_id)
+    if not room_name.endswith("-peer") or room_name.endswith("-app") or room_name.endswith("-pstn"):
+        raise ValueError(f"Security violation: Attempted to generate peer token for invalid room '{room_name}'")
+
+    grants = api.VideoGrants(
+        room_join=True,
+        room=room_name,
+        can_publish=True,
+        can_subscribe=True,
+        can_publish_data=True,
+    )
+
+    identity = str(peer_device_id)
+    name = display_name or f"Peer-{identity[:8]}"
+
+    token = (
+        api.AccessToken(api_key, api_secret)
+        .with_identity(identity)
+        .with_name(name)
+        .with_grants(grants)
+        .with_ttl(ttl)
+        .to_jwt()
+    )
+    return room_name, token
+
+
 def generate_worker_room_token(
     api_key: str,
     api_secret: str,
@@ -83,9 +126,9 @@ def generate_worker_room_token(
 ) -> str:
     """
     Generates a least-privilege token for the TalkBridge media worker to connect to ONE isolated room.
-    Workers receive separate tokens for app and pstn rooms, never cross-connecting participants.
+    Workers receive separate tokens for app and peer/pstn rooms, never cross-connecting participants.
     """
-    if not room_name.startswith("tb-call-") or not (room_name.endswith("-app") or room_name.endswith("-pstn")):
+    if not room_name.startswith("tb-call-") or not room_name.endswith(("-app", "-pstn", "-peer")):
         raise ValueError(f"Security violation: Worker room '{room_name}' violates canonical naming")
 
     grants = api.VideoGrants(
@@ -93,7 +136,7 @@ def generate_worker_room_token(
         room=room_name,
         can_publish=True,
         can_subscribe=True,
-        can_publish_data=room_name.endswith("-app"),
+        can_publish_data=room_name.endswith(("-app", "-peer")),
     )
 
     return (
@@ -163,7 +206,8 @@ class LiveKitSipGateway(ABC):
         self,
         *,
         app_room_name: str,
-        pstn_room_name: str,
+        pstn_room_name: str | None = None,
+        peer_room_name: str | None = None,
         sip_participant_identity: str | None = None,
     ) -> None:
         """Removes SIP participant if present and closes both isolated rooms cleanly."""
@@ -253,7 +297,8 @@ class LiveKitCloudSipGateway(LiveKitSipGateway):
         self,
         *,
         app_room_name: str,
-        pstn_room_name: str,
+        pstn_room_name: str | None = None,
+        peer_room_name: str | None = None,
         sip_participant_identity: str | None = None,
     ) -> None:
         if not (self.settings.LIVEKIT_URL and self.settings.LIVEKIT_API_KEY and self.settings.LIVEKIT_API_SECRET):
@@ -261,7 +306,7 @@ class LiveKitCloudSipGateway(LiveKitSipGateway):
 
         lk = self._create_client()
         try:
-            if sip_participant_identity:
+            if sip_participant_identity and pstn_room_name:
                 try:
                     await lk.room.remove_participant(
                         room_proto.RoomParticipantIdentity(
@@ -272,7 +317,8 @@ class LiveKitCloudSipGateway(LiveKitSipGateway):
                 except Exception:
                     logger.debug("SIP participant %s already removed from %s", sip_participant_identity, pstn_room_name)
 
-            for r_name in (pstn_room_name, app_room_name):
+            rooms_to_delete = [r for r in (pstn_room_name, peer_room_name, app_room_name) if r]
+            for r_name in rooms_to_delete:
                 try:
                     await lk.room.delete_room(room_proto.DeleteRoomRequest(room=r_name))
                 except Exception:
@@ -349,7 +395,10 @@ class FakeLiveKitSipGateway(LiveKitSipGateway):
         self,
         *,
         app_room_name: str,
-        pstn_room_name: str,
+        pstn_room_name: str | None = None,
+        peer_room_name: str | None = None,
         sip_participant_identity: str | None = None,
     ) -> None:
-        self.disconnected_rooms.append((app_room_name, pstn_room_name, sip_participant_identity))
+        self.disconnected_rooms.append(
+            (app_room_name, pstn_room_name or peer_room_name or "", sip_participant_identity)
+        )

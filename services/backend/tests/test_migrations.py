@@ -12,14 +12,14 @@ from app.db.session import get_database_url
 
 
 def test_alembic_configuration_and_head_revision():
-    """Verify that Alembic configuration resolves and 002_enable_rls is head."""
+    """Verify that Alembic configuration resolves and 003_dual_call_invitations is head."""
     backend_dir = Path(__file__).resolve().parent.parent
     alembic_cfg = Config(str(backend_dir / "alembic.ini"))
     script = ScriptDirectory.from_config(alembic_cfg)
 
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "002_enable_rls"
+    assert heads[0] == "003_dual_call_invitations"
 
 
 def test_migration_contains_all_six_tables():

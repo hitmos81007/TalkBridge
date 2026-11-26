@@ -56,27 +56,28 @@ def test_live_schema_all_six_tables_exist(db_session):
         "user_preferences",
         "call_sessions",
         "call_events",
+        "call_invitations",
         "webhook_events",
     }
     assert expected_tables.issubset(table_names)
 
 
 def test_live_alembic_version_is_head(db_session):
-    """Verify that the live database version matches Alembic revision 002_enable_rls."""
+    """Verify that the live database version matches Alembic revision 003_dual_call_invitations."""
     version = db_session.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    assert version == "002_enable_rls"
+    assert version == "003_dual_call_invitations"
 
 
 def test_live_rls_enabled_on_all_tables(db_session):
-    """Verify that Row Level Security is active on all six public tables."""
+    """Verify that Row Level Security is active on all seven public tables."""
     rls_query = text(
         "SELECT relname, relrowsecurity FROM pg_class "
         "JOIN pg_namespace ON pg_namespace.oid = pg_class.relnamespace "
         "WHERE pg_namespace.nspname = 'public' "
-        "AND relname IN ('app_devices', 'device_push_tokens', 'user_preferences', 'call_sessions', 'call_events', 'webhook_events')"
+        "AND relname IN ('app_devices', 'device_push_tokens', 'user_preferences', 'call_sessions', 'call_events', 'call_invitations', 'webhook_events')"
     )
     rows = db_session.execute(rls_query).fetchall()
-    assert len(rows) == 6
+    assert len(rows) == 7
     for row in rows:
         assert row[1] is True, f"RLS is not enabled on table {row[0]}"
 

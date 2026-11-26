@@ -17,8 +17,12 @@ from app.core.security import (
     create_device_token,
     encrypt_push_token,
     extract_bearer_token,
+    find_dev_device_by_installation_id,
+    find_dev_device_by_invite_code,
+    generate_invite_code,
     get_current_device,
     get_device_secret,
+    register_dev_device,
     verify_device_token,
 )
 from app.db.session import get_db
@@ -26,12 +30,27 @@ from app.models.device import AppDevice, DevicePushToken, UserPreference
 from app.schemas.device import (
     DeviceRegisterRequest,
     DeviceResponse,
+    InviteCodeRotateResponse,
     PushTokenRegisterRequest,
     PushTokenResponse,
 )
 
 logger = logging.getLogger("talkbridge.devices")
 router = APIRouter(prefix="/devices", tags=["Devices"])
+
+
+def _generate_unique_invite_code(db: Session | None) -> str:
+    """Generates a unique TB-XXXX-XXXX invite code against DB or dev registry."""
+    for _ in range(10):
+        candidate = generate_invite_code()
+        if db is None:
+            if find_dev_device_by_invite_code(candidate) is None:
+                return candidate
+        else:
+            exists = db.scalars(select(AppDevice.id).where(AppDevice.invite_code == candidate)).first()
+            if exists is None:
+                return candidate
+    return generate_invite_code()
 
 
 @router.post(
@@ -74,18 +93,60 @@ def register_device(
             "Database not configured; generating development-only in-memory profile for installation_id=%s",
             payload.installation_id,
         )
-        mock_id = uuid.uuid5(uuid.NAMESPACE_DNS, f"talkbridge:{payload.installation_id}")
-        token = create_device_token(mock_id, payload.installation_id, secret)
         now = datetime.now(UTC)
+        existing_dev = find_dev_device_by_installation_id(payload.installation_id)
+        if existing_dev is not None:
+            bearer = extract_bearer_token(authorization)
+            if not bearer:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Subsequent registration for an existing installation ID requires device credential proof",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            token_payload = verify_device_token(bearer, secret)
+            if (
+                not token_payload
+                or token_payload.get("did") != str(existing_dev.id)
+                or token_payload.get("iid") != existing_dev.installation_id
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Invalid or mismatched device credential for existing installation",
+                )
+            existing_dev.last_seen_at = now
+            if payload.display_name is not None:
+                existing_dev.display_name = payload.display_name
+            if payload.phone_e164 is not None:
+                existing_dev.phone_e164 = payload.phone_e164
+            if not existing_dev.invite_code:
+                existing_dev.invite_code = _generate_unique_invite_code(None)
+            target_dev = existing_dev
+        else:
+            mock_id = uuid.uuid5(uuid.NAMESPACE_DNS, f"talkbridge:{payload.installation_id}")
+            target_dev = AppDevice(
+                id=mock_id,
+                installation_id=payload.installation_id,
+                phone_e164=payload.phone_e164,
+                assigned_did_e164=None,
+                display_name=payload.display_name,
+                invite_code=_generate_unique_invite_code(None),
+                status="active",
+                created_at=now,
+                last_seen_at=now,
+            )
+            register_dev_device(target_dev)
+
+        token = create_device_token(target_dev.id, target_dev.installation_id, secret)
         return DeviceResponse(
-            id=mock_id,
-            installation_id=payload.installation_id,
-            phone_e164=payload.phone_e164,
-            assigned_did_e164=None,
-            display_name=payload.display_name,
+            id=target_dev.id,
+            installation_id=target_dev.installation_id,
+            phone_e164=target_dev.phone_e164,
+            assigned_did_e164=target_dev.assigned_did_e164,
+            display_name=target_dev.display_name,
+            invite_code=target_dev.invite_code,
             status="active",
-            created_at=now,
-            last_seen_at=now,
+            created_at=target_dev.created_at or now,
+            last_seen_at=target_dev.last_seen_at or now,
             device_token=token,
         )
 
@@ -128,6 +189,8 @@ def register_device(
                 existing.display_name = payload.display_name
             if payload.phone_e164 is not None:
                 existing.phone_e164 = payload.phone_e164
+            if not existing.invite_code:
+                existing.invite_code = _generate_unique_invite_code(db)
 
             # Update push token if provided
             if payload.fcm_token:
@@ -160,6 +223,7 @@ def register_device(
                 installation_id=payload.installation_id,
                 phone_e164=payload.phone_e164,
                 display_name=payload.display_name,
+                invite_code=_generate_unique_invite_code(db),
                 status="active",
                 created_at=now,
                 last_seen_at=now,
@@ -232,6 +296,42 @@ def get_device(
         )
 
     return DeviceResponse.model_validate(current_device)
+
+
+@router.post(
+    "/{device_id}/invite-code/rotate",
+    response_model=InviteCodeRotateResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Rotate Shareable Invite Code",
+    description="Generates a fresh non-guessable TB-XXXX-XXXX shareable invite code for the owning device.",
+)
+def rotate_invite_code(
+    device_id: uuid.UUID,
+    current_device: AppDevice = Depends(get_current_device),
+    db: Session | None = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> InviteCodeRotateResponse:
+    if current_device.id != device_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: Cannot rotate invite code for another device",
+        )
+
+    new_code = _generate_unique_invite_code(db)
+    if db is None:
+        if not (settings.ENVIRONMENT == "development" and settings.ALLOW_OFFLINE_MOCK_REGISTRATION):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Database unavailable for invite code rotation",
+            )
+        current_device.invite_code = new_code
+        register_dev_device(current_device)
+        return InviteCodeRotateResponse(device_id=current_device.id, invite_code=new_code)
+
+    current_device.invite_code = new_code
+    db.commit()
+    db.refresh(current_device)
+    return InviteCodeRotateResponse(device_id=current_device.id, invite_code=new_code)
 
 
 @router.post(

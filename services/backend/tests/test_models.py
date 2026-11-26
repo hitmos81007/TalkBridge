@@ -7,13 +7,13 @@ from sqlalchemy import CheckConstraint, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.db.base import Base
-from app.models.call import CallEvent, CallSession
+from app.models.call import CallEvent, CallInvitation, CallSession
 from app.models.device import AppDevice, DevicePushToken, UserPreference
 from app.models.webhook import WebhookEvent
 
 
 def test_all_six_models_registered_in_metadata():
-    """Verify that all six models defined in Document 05 are registered on Base.metadata."""
+    """Verify that all six Document 05 tables plus CallInvitation are registered on Base.metadata."""
     table_names = set(Base.metadata.tables.keys())
     expected_tables = {
         "app_devices",
@@ -21,6 +21,7 @@ def test_all_six_models_registered_in_metadata():
         "user_preferences",
         "call_sessions",
         "call_events",
+        "call_invitations",
         "webhook_events",
     }
     assert expected_tables.issubset(table_names)
@@ -111,6 +112,8 @@ def test_call_sessions_model_schema_and_room_isolation():
     )
 
     check_names = {c.name for c in table.constraints if isinstance(c, CheckConstraint)}
+    assert "check_call_session_call_type" in check_names
+    assert "check_call_session_worker_status" in check_names
     assert "check_call_session_direction" in check_names
     assert "check_call_session_status" in check_names
     assert "check_call_session_mode" in check_names
@@ -122,6 +125,19 @@ def test_call_sessions_model_schema_and_room_isolation():
     assert "idx_call_sessions_device_created" in index_names
     assert "idx_call_sessions_status_created" in index_names
     assert "idx_call_sessions_provider_call_id" in index_names
+
+
+def test_call_invitations_model_schema():
+    """Verify call_invitations security constraints (no self-call, valid status, cascade)."""
+    table = CallInvitation.__table__
+    assert isinstance(table.c.id.type, UUID)
+    check_names = {c.name for c in table.constraints if isinstance(c, CheckConstraint)}
+    assert "check_call_invitation_status" in check_names
+    assert "check_call_invitation_languages_differ" in check_names
+    assert "check_call_invitation_no_self_call" in check_names
+    index_names = {idx.name for idx in table.indexes}
+    assert "idx_call_invitations_recipient_status" in index_names
+    assert "uq_call_invitations_caller_idempotency" in index_names
 
 
 def test_call_events_model_schema():

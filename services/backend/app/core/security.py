@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import json
 import logging
+import secrets
 import time
 import uuid
 from typing import Any
@@ -23,6 +24,52 @@ logger = logging.getLogger("talkbridge.security")
 
 DEFAULT_DEV_SECRET = "talkbridge-development-device-auth-secret-key-32b-minimum"
 TOKEN_VALIDITY_SECONDS = 30 * 24 * 3600  # 30 days
+INVITE_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+# Development-only in-memory device registry (active only when PostgreSQL DB is unconfigured)
+_dev_devices_by_id: dict[str, AppDevice] = {}
+
+
+def generate_invite_code() -> str:
+    """Generates a short, non-guessable shareable invite code (TB-XXXX-XXXX) without ambiguous chars."""
+    p1 = "".join(secrets.choice(INVITE_CODE_ALPHABET) for _ in range(4))
+    p2 = "".join(secrets.choice(INVITE_CODE_ALPHABET) for _ in range(4))
+    return f"TB-{p1}-{p2}"
+
+
+def normalize_invite_code(code: str) -> str:
+    """Normalizes a shareable invite code for comparison (trimmed uppercase)."""
+    return code.strip().upper()
+
+
+def clear_dev_devices() -> None:
+    """Clears in-memory dev device registry (for unit tests)."""
+    _dev_devices_by_id.clear()
+
+
+def register_dev_device(device: AppDevice) -> AppDevice:
+    """Stores or updates a device in the development-only in-memory registry."""
+    _dev_devices_by_id[str(device.id)] = device
+    return device
+
+
+def find_dev_device_by_installation_id(installation_id: str) -> AppDevice | None:
+    for dev in _dev_devices_by_id.values():
+        if dev.installation_id == installation_id:
+            return dev
+    return None
+
+
+def find_dev_device_by_invite_code(invite_code: str) -> AppDevice | None:
+    normalized = normalize_invite_code(invite_code)
+    for dev in _dev_devices_by_id.values():
+        if dev.invite_code and normalize_invite_code(dev.invite_code) == normalized:
+            return dev
+    return None
+
+
+def get_dev_device_by_id(device_id: uuid.UUID | str) -> AppDevice | None:
+    return _dev_devices_by_id.get(str(device_id))
 
 
 def get_device_secret(settings: Settings) -> str:
@@ -166,6 +213,14 @@ def get_current_device(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Database unavailable for device verification",
             )
+        existing_dev = _dev_devices_by_id.get(str(device_uuid))
+        if existing_dev is not None and existing_dev.installation_id == installation_id:
+            if existing_dev.status != "active":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Device access has been disabled",
+                )
+            return existing_dev
         # Mock offline representation for development only
         return AppDevice(
             id=device_uuid,

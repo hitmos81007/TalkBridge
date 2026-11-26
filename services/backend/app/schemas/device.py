@@ -52,12 +52,23 @@ class DeviceResponse(BaseModel):
     phone_e164: str | None = Field(default=None, description="Contact phone in E.164 format")
     assigned_did_e164: str | None = Field(default=None, description="Assigned TalkBridge DID for inbound routing")
     display_name: str | None = Field(default=None, description="User display label")
+    invite_code: str | None = Field(
+        default=None,
+        description="Private shareable code for Mode A Internet Calls (visible only to owning device)",
+    )
     status: Literal["active", "disabled"] = Field(description="Current device status")
     created_at: datetime = Field(description="Registration timestamp")
     last_seen_at: datetime | None = Field(default=None, description="Last activity timestamp")
     device_token: str | None = Field(default=None, description="Short-lived device credential for API authentication")
 
     model_config = {"from_attributes": True}
+
+
+class InviteCodeRotateResponse(BaseModel):
+    """Response returned when an authenticated device rotates its shareable invite code."""
+
+    device_id: uuid.UUID
+    invite_code: str
 
 
 class PushTokenRegisterRequest(BaseModel):
