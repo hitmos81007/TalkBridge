@@ -1,8 +1,8 @@
 # TalkBridge Project Status
 
 **Current Date:** 2026-11-26  
-**Current Phase:** Sprint 6 Complete — Dual Calling Modes (`internet` & `regular_number`) & Real Call Control Ready for Physical Device Testing  
-**Overall Status:** AMBER / PARTIAL (Mode A Internet Call & Mode B Regular Number Call end-to-end software stack, DB migration `003`, LiveKit `-app <-> -peer` FFI-clean media, dual AI consent gates, FCM/polling incoming signalling, and Android debug APK `232 MB` ALL PASS; Physical Two-Phone Android Testing PENDING attachment; Exotel SIP v2 PSTN calling PROVIDER_BLOCKED)
+**Current Phase:** Sprint 7 Complete — Production-Path Worker Supervision, LiveKit Reconciliation, Data-Channel Captions, FCM HTTP v1 & Live Cloud E2E Verified  
+**Overall Status:** AMBER / READY FOR PHYSICAL DEVICES (Real per-call worker subprocess supervision, synchronous `WorkerControlServer` mode sync, LiveKit participant presence reconciliation, live `-app <-> -peer` Sarvam bidirectional speech + `tb.captions` data channel E2E verification, `--dart-define` HTTPS mobile config, and `FcmHttpV1PushDispatcher` ALL PASS; Physical Two-Phone Android Testing PENDING acquisition; Server live FCM `CONFIGURATION_BLOCKED`; Exotel SIP v2 PSTN `PROVIDER_BLOCKED`)
 
 ---
 

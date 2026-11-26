@@ -72,3 +72,19 @@ Comprehensive system documentation is maintained inside [`TalkBridge_Vibe_Coding
 6. `docs/06_IMPLEMENTATION_PLAN.md` — 120-Hour Execution Roadmap
 7. `HOUR_BY_HOUR_120H.md` — Quick Milestone Checklist
 8. `REFERENCES.md` — Telephony, SDK & API Documentation Links
+
+---
+
+## 5. Runtime Configuration Notes (Sprint 7)
+
+- **Mobile API Base URL (`--dart-define`):**
+  - Local Android emulator dev default: `http://10.0.2.2:8000`.
+  - Staging / production builds require `https://`:
+    ```bash
+    flutter build apk --debug --dart-define=TALKBRIDGE_API_BASE_URL=https://api.example.com
+    ```
+  - For trusted local LAN testing over HTTP, pass `--dart-define=TALKBRIDGE_ALLOW_INSECURE_HTTP=true`.
+- **Server-Side Push Dispatch (FCM HTTP v1):**
+  - `FcmHttpV1PushDispatcher` sends high-priority data-only wakeups when `FCM_SERVICE_ACCOUNT_JSON` (inline JSON or file path) and `FIREBASE_PROJECT_ID` are set in `services/backend/.env`. When unset, dispatch reports `CONFIGURATION_BLOCKED` without blocking call creation.
+- **Worker Process Topology Caveat:**
+  - `InProcessWorkerCoordinator` spawns and tracks per-call `services/worker` subprocesses in-memory on the backend host. Local and single-instance deployments must run with a single backend process (`--workers 1`); multi-instance cloud scaling requires moving worker orchestration to an external queue/scheduler.

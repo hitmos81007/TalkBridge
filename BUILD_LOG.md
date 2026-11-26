@@ -761,3 +761,43 @@ This document tracks all implementation steps, test executions, commands, and op
 - **Backend:** Verified live migration `003_dual_call_invitations` on Supabase PG 17.12, `uv sync --frozen` (`54` packages), `ruff check .` (0 issues), `ruff format --check .` (56 files clean), `pytest -m "not integration"` (**81/81 passed** in 139.85s), and `pytest -m integration` (**6/6 live PostgreSQL tests passed** in 12.96s) — **87/87 total backend tests passing**.
 
 ---
+
+
+---
+
+## Sprint 7 — Production-Path Integration, AI Worker Control & Live Cloud Verification
+
+- **Date:** 2026-11-26
+- **Status:** COMPLETE FOR SOFTWARE & CLOUD INTEGRATION (Per-call worker subprocess supervision, synchronous `WorkerControlServer` mode sync, `WORKER_AUTH_SECRET` isolation, LiveKit participant state reconciliation, live `-app <-> -peer` Sarvam bidirectional speech + `tb.captions` data channel E2E verification, `--dart-define` mobile config, and `FcmHttpV1PushDispatcher` ALL PASS; Physical Two-Phone Hardware PENDING; Live FCM server push `CONFIGURATION_BLOCKED`; Exotel PSTN `PROVIDER_BLOCKED`)
+- **Commits:**
+  - `d6c0ffe` (`fix(worker): implement real per-call startup and supervision`)
+  - `d39ff63` (`fix(media): synchronize authoritative worker translation modes`)
+  - `41aaed1` (`fix(security): harden worker authority and AI consent gates`)
+  - `a4f7b2f` (`feat(signalling): reconcile authoritative LiveKit participant state`)
+  - `71eaad5` (`feat(media): verify complete dual-transport interpretation`)
+  - `5659cbf` (`feat(captions): connect live worker data channel to Flutter`)
+  - `744ad97` (`fix(mobile): complete backend LiveKit call lifecycle`)
+  - `79255d1` (`feat(notifications): implement actual FCM dispatch`)
+  - `db8f9b8` (`test(integration): verify full Internet Call cloud workflow`)
+
+### Changes Made:
+1. **Per-Call Subprocess Supervision & Lifespan Cleanup (`services/backend/app/services/worker_manager.py`, `app/main.py`):**
+   - Implemented `InProcessWorkerCoordinator(spawn_subprocess=True)` with per-call `asyncio.Lock` deduplication, bounded readiness wait (`WORKER_STARTUP_TIMEOUT_SECONDS`), crash exit detection (`.poll()`), orphan termination, and FastAPI `lifespan` shutdown via `stop_all()`.
+2. **Authoritative Worker Control Sync (`services/worker/app/main.py`, `interpreter_worker.py`):**
+   - Built loopback `WorkerControlServer` (`127.0.0.1:0`) secured by per-session `tb_wrk.*` Bearer tokens, `request_id` replay protection, monotonic `seq` validation, and `_mode_lock` transition barriers (`BridgeMode.STOPPED` + queue flush before switching) ensuring fail-closed mode guarantees.
+3. **Security Hardening & Authoritative LiveKit Reconciliation (`services/backend/app/core/security.py`, `call_session_service.py`, `livekit_service.py`, `webhook_service.py`):**
+   - Separated `WORKER_AUTH_SECRET` from `DEVICE_AUTH_SECRET`; ignored deprecated client hints (`worker_ready`, `consent_notice_played`) in `change_call_mode`; added `POST /v1/calls/{call_id}/pstn-consent-confirm` for worker-authenticated remote PSTN consent.
+   - Added `list_room_participants` on `LiveKitCloudSipGateway` / `FakeLiveKitSipGateway` to reject spoofed `/connected` self-reports (`409 Conflict`), reconcile `GET /v1/internet-calls/{call_id}`, and process signed LiveKit `-app`/`-peer` webhooks with worker cleanup on terminal transitions.
+4. **Live Captions Data Channel (`services/worker/app/bridge.py`, `interpreter_worker.py`, `apps/mobile/lib/models/caption_event.dart`, `livekit_service.dart`, `call_controller.dart`, `active_call_screen.dart`):**
+   - Added `publish_data` (`tb.captions`) in `LiveKitRoomEndpoint` and `BidirectionalInterpreterWorker` (partial & finalized turns, zero PostgreSQL/log persistence), plus `DataReceivedEvent` decoding and session-scoped partial->final caption rendering in `ActiveCallScreen`.
+5. **Android Production Config & FCM HTTP v1 (`apps/mobile/lib/config/app_config.dart`, `services/backend/app/api/routes/devices.py`, `services/backend/app/services/push_dispatcher.py`):**
+   - Added `AppConfig` (`--dart-define=TALKBRIDGE_API_BASE_URL`, HTTPS enforcement for remote hosts) wired into `HttpDeviceRegistrationService` and `HttpCallService`, plus explicit error handling in `CallController.onRoomTokenIssued`.
+   - Fixed `/v1/devices/register` to encrypt `fcm_token` into `DevicePushToken.token_ciphertext` and implemented `FcmHttpV1PushDispatcher` (OAuth2 RS256 JWT exchange, 429/5xx retry, `UNREGISTERED` deactivation, honest `CONFIGURATION_BLOCKED` reporting when server credentials are unset).
+6. **Live Cloud Verification (`services/worker/scripts/verify_dual_transport.py`, `services/backend/scripts/verify_internet_call_e2e.py`):**
+   - Fixed `LiveKitRoomEndpoint.connect()` initial-track subscription & normalized `PARTICIPANT_KIND_` prefixes.
+   - Executed live 20-step E2E Internet Call verification (`uvicorn` + Supabase PG + spawned worker + LiveKit Cloud + Sarvam AI): `passthrough_peer_active_rx=1`, `translated_peer_active_rx=100`, `translated_caller_active_rx=103`, `ta_to_te_total_turn_ms=5405.6`, `te_to_ta_total_turn_ms=5459.6`, `caller_data_channel_captions=31`, `peer_data_channel_captions=31`, `post_end_status=ended`, `post_end_worker=stopped`, `E2E_RESULT=PASS`.
+
+### Verification Summary:
+- **Worker:** `ruff check .` & `ruff format --check .` clean; `pytest -q` (**30 passed**).
+- **Backend:** `ruff check .` & `ruff format --check .` clean; `pytest -m "not integration"` (**89 passed**), `pytest -m integration` (**6 passed**) — **95 total passed**.
+- **Flutter:** `flutter analyze --no-pub` (`No issues found`), `flutter test --no-pub` (**132 passed**).
