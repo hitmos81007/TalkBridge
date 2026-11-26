@@ -120,8 +120,12 @@ class InternetModeUpdateRequest(BaseModel):
 
 
 class WorkerStatusUpdateRequest(BaseModel):
-    """Authoritative worker readiness / PSTN consent playback callback payload."""
+    """Authoritative worker readiness, health heartbeat, and PSTN consent callback payload."""
 
     worker_status: Literal["starting", "ready", "failed", "stopped"]
     pstn_consent_played: bool = False
+    control_url: str | None = Field(default=None, max_length=256)
+    pid: int | None = Field(default=None, ge=1)
+    audio_mode: TranslationMode | None = None
+    translation_ready: bool = False
     reason: str | None = Field(default=None, max_length=64)

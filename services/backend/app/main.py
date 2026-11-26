@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api.router import api_router
 from app.api.routes.health import router as health_router
 from app.core.config import get_settings
+from app.services.worker_manager import get_default_worker_coordinator
 
 # Initialize application settings
 settings = get_settings()
@@ -30,10 +31,11 @@ logger = logging.getLogger("talkbridge.backend")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    """Application lifespan context for startup and shutdown logging."""
+    """Application lifespan context for startup and clean worker teardown."""
     logger.info("Starting %s v%s in [%s] mode", settings.PROJECT_NAME, settings.VERSION, settings.ENVIRONMENT)
     logger.debug("Active configuration: %s", settings.safe_summary())
     yield
+    await get_default_worker_coordinator().stop_all()
     logger.info("Shutting down %s", settings.PROJECT_NAME)
 
 

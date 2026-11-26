@@ -23,7 +23,9 @@ from app.models.device import AppDevice
 logger = logging.getLogger("talkbridge.security")
 
 DEFAULT_DEV_SECRET = "talkbridge-development-device-auth-secret-key-32b-minimum"
+DEFAULT_DEV_WORKER_SECRET = "talkbridge-development-worker-control-secret-32b-minimum"
 TOKEN_VALIDITY_SECONDS = 30 * 24 * 3600  # 30 days
+WORKER_TOKEN_VALIDITY_SECONDS = 3600  # 1 hour session-scoped worker credential
 INVITE_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 
 # Development-only in-memory device registry (active only when PostgreSQL DB is unconfigured)
@@ -87,6 +89,77 @@ def get_device_secret(settings: Settings) -> str:
         raise RuntimeError("DEVICE_AUTH_SECRET must be at least 32 characters in production")
 
     return secret
+
+
+def get_worker_secret(settings: Settings) -> str:
+    """
+    Retrieves the dedicated worker control signing secret.
+    Strictly isolated from DEVICE_AUTH_SECRET so device credentials never grant worker control.
+    """
+    secret = settings.WORKER_AUTH_SECRET
+    if not secret:
+        if settings.is_production:
+            raise RuntimeError("WORKER_AUTH_SECRET must be configured in production environments")
+        return DEFAULT_DEV_WORKER_SECRET
+
+    if settings.is_production and len(secret) < 32:
+        raise RuntimeError("WORKER_AUTH_SECRET must be at least 32 characters in production")
+
+    return secret
+
+
+def create_worker_session_token(
+    call_id: uuid.UUID,
+    worker_secret: str,
+    ttl_seconds: int = WORKER_TOKEN_VALIDITY_SECONDS,
+) -> str:
+    """
+    Issues a session-scoped HMAC-SHA256 credential bound strictly to ONE CallSession ID.
+    Format: tb_wrk.<base64url_payload>.<hmac_hex>
+    """
+    now = int(time.time())
+    payload = {
+        "sub": "worker",
+        "cid": str(call_id),
+        "jti": uuid.uuid4().hex,
+        "iat": now,
+        "exp": now + ttl_seconds,
+    }
+    payload_json = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    payload_b64 = base64.urlsafe_b64encode(payload_json).decode("utf-8").rstrip("=")
+    digest = hmac.new(worker_secret.encode("utf-8"), payload_b64.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"tb_wrk.{payload_b64}.{digest}"
+
+
+def verify_worker_session_token(
+    token: str,
+    expected_call_id: uuid.UUID,
+    worker_secret: str,
+) -> dict[str, Any] | None:
+    """
+    Verifies a session-scoped tb_wrk token's signature, expiration, and exact call_id binding.
+    Prevents stolen/stale worker tokens from mutating unrelated CallSessions.
+    """
+    if not token or not token.startswith("tb_wrk."):
+        return None
+    parts = token.split(".")
+    if len(parts) != 3:
+        return None
+    _, payload_b64, signature = parts
+    expected_digest = hmac.new(worker_secret.encode("utf-8"), payload_b64.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(signature, expected_digest):
+        return None
+    try:
+        padded = payload_b64 + "=" * (-len(payload_b64) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode("utf-8")))
+    except Exception:
+        return None
+    exp = payload.get("exp")
+    if exp is None or not isinstance(exp, (int, float)) or time.time() > exp:
+        return None
+    if payload.get("sub") != "worker" or payload.get("cid") != str(expected_call_id):
+        return None
+    return payload
 
 
 def create_device_token(

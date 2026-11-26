@@ -76,7 +76,10 @@ class Settings(BaseSettings):
 
     # Device Security & Authentication
     DEVICE_AUTH_SECRET: str | None = None
+    WORKER_AUTH_SECRET: str | None = None
     ALLOW_OFFLINE_MOCK_REGISTRATION: bool = True
+    ENABLE_LOCAL_WORKER_SPAWN: bool = True
+    WORKER_STARTUP_TIMEOUT_SECONDS: float = 15.0
 
     @property
     def is_production(self) -> bool:
@@ -100,6 +103,7 @@ class Settings(BaseSettings):
             "EXOTEL_WEBHOOK_TOKEN",
             "FCM_SERVICE_ACCOUNT_JSON",
             "DEVICE_AUTH_SECRET",
+            "WORKER_AUTH_SECRET",
         }
         summary: dict[str, Any] = {}
         for key, value in self.model_dump().items():
