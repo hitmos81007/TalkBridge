@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import '../config/app_config.dart';
 import '../controllers/call_controller.dart';
 import 'call_service.dart';
 
@@ -16,7 +17,7 @@ class HttpCallService implements CallService {
     required this.bearerTokenProvider,
     this.controller,
     this.client,
-  }) : baseUrl = baseUrl ?? 'http://10.0.2.2:8000';
+  }) : baseUrl = baseUrl ?? AppConfig.apiBaseUrl;
 
   Future<Map<String, dynamic>> _request(
     String method,

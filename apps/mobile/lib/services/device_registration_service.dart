@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import '../config/app_config.dart';
 import '../models/device_identity.dart';
 
 /// Result object for device registration network operations.
@@ -55,7 +56,7 @@ class HttpDeviceRegistrationService implements DeviceRegistrationService {
   HttpDeviceRegistrationService({
     String? baseUrl,
     this.client,
-  })  : baseUrl = baseUrl ?? 'http://10.0.2.2:8000';
+  }) : baseUrl = baseUrl ?? AppConfig.apiBaseUrl;
 
   @override
   Future<DeviceRegistrationResult> registerDevice({

@@ -170,14 +170,21 @@ class CallController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 2. Room token issued signal
-  void onRoomTokenIssued({String? serverUrl, String? roomToken}) {
+  /// 2. Room token issued signal.
+  /// Asynchronously joins the isolated media room and handles connection errors explicitly.
+  Future<void> onRoomTokenIssued({String? serverUrl, String? roomToken}) async {
     if (isTerminated) return;
     _session = _session.copyWith(isRoomTokenIssued: true);
     notifyListeners();
 
     if (liveKitService != null && serverUrl != null && roomToken != null) {
-      liveKitService!.connect(serverUrl: serverUrl, roomToken: roomToken);
+      try {
+        await liveKitService!.connect(serverUrl: serverUrl, roomToken: roomToken);
+      } catch (err) {
+        if (!isTerminated) {
+          onCallFailed('Failed to establish LiveKit media connection: $err');
+        }
+      }
     }
   }
 
