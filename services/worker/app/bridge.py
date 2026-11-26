@@ -80,6 +80,10 @@ class RoomEndpoint(ABC):
     @abstractmethod
     async def publish_audio_frame(self, frame: PcmFrame) -> None: ...
 
+    async def publish_data(self, payload: bytes, *, topic: str = "tb.captions") -> None:
+        """Publishes a reliable data packet (captions / worker status) into the room."""
+        return None
+
     @abstractmethod
     async def disconnect(self) -> None: ...
 
@@ -108,7 +112,9 @@ class LiveKitRoomEndpoint(RoomEndpoint):
         self._local_track: rtc.LocalAudioTrack | None = None
         self._published_track_sid: str | None = None
         self._stream_tasks: set[asyncio.Task[None]] = set()
+        self._subscribed_track_sids: set[str] = set()
         self._connected = False
+        self._closing = False
 
     @property
     def room_name(self) -> str:
@@ -129,7 +135,32 @@ class LiveKitRoomEndpoint(RoomEndpoint):
         on_disconnected: DisconnectHandler,
     ) -> None:
         loop = asyncio.get_running_loop()
+        self._closing = False
         self._audio_source = rtc.AudioSource(sample_rate=self._sample_rate, num_channels=self._num_channels)
+
+        def _attach_remote_audio_track(
+            track: rtc.Track,
+            publication: rtc.RemoteTrackPublication,
+            participant: rtc.RemoteParticipant,
+        ) -> None:
+            if track.kind != rtc.TrackKind.KIND_AUDIO:
+                return
+            track_sid = getattr(publication, "sid", "") or getattr(track, "sid", "")
+            if track_sid and track_sid in self._subscribed_track_sids:
+                return
+            if track_sid:
+                self._subscribed_track_sids.add(track_sid)
+            kind_name = rtc.ParticipantKind.Name(participant.kind).removeprefix("PARTICIPANT_KIND_")
+            meta = TrackMetadata(
+                room_name=self._room_name,
+                participant_identity=participant.identity,
+                participant_kind=kind_name,
+                track_sid=track_sid,
+                is_audio=True,
+            )
+            task = loop.create_task(self._consume_audio_track(track, meta, on_audio_frame))
+            self._stream_tasks.add(task)
+            task.add_done_callback(self._stream_tasks.discard)
 
         @self._room.on("track_subscribed")
         def _on_track_subscribed(
@@ -137,32 +168,27 @@ class LiveKitRoomEndpoint(RoomEndpoint):
             publication: rtc.RemoteTrackPublication,
             participant: rtc.RemoteParticipant,
         ) -> None:
-            if track.kind != rtc.TrackKind.KIND_AUDIO:
-                return
-            kind_name = rtc.ParticipantKind.Name(participant.kind)
-            meta = TrackMetadata(
-                room_name=self._room_name,
-                participant_identity=participant.identity,
-                participant_kind=kind_name,
-                track_sid=publication.sid,
-                is_audio=True,
-            )
-            task = loop.create_task(self._consume_audio_track(track, meta, on_audio_frame))
-            self._stream_tasks.add(task)
-            task.add_done_callback(self._stream_tasks.discard)
+            _attach_remote_audio_track(track, publication, participant)
 
         @self._room.on("disconnected")
         def _on_disconnected(*_args: object) -> None:
+            self._closing = True
             self._connected = False
             loop.create_task(on_disconnected(self._room_name))
 
         await self._room.connect(self._server_url, self._token)
+        # Attach any audio tracks already subscribed before connect() returned
+        for participant in self._room.remote_participants.values():
+            for publication in participant.track_publications.values():
+                if publication.track is not None:
+                    _attach_remote_audio_track(publication.track, publication, participant)
+
+        self._connected = True
         local_track = rtc.LocalAudioTrack.create_audio_track("tb-bridge-audio", self._audio_source)
         self._local_track = local_track
         opts = rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE)
         publication = await self._room.local_participant.publish_track(local_track, opts)
         self._published_track_sid = getattr(publication, "sid", None)
-        self._connected = True
 
     async def _consume_audio_track(
         self,
@@ -177,7 +203,7 @@ class LiveKitRoomEndpoint(RoomEndpoint):
         )
         try:
             async for event in audio_stream:
-                if not self._connected:
+                if self._closing:
                     break
                 f = event.frame
                 pcm = PcmFrame(
@@ -203,7 +229,14 @@ class LiveKitRoomEndpoint(RoomEndpoint):
         )
         await self._audio_source.capture_frame(lk_frame)
 
+    async def publish_data(self, payload: bytes, *, topic: str = "tb.captions") -> None:
+        if not self._connected or self._closing:
+            return
+        with contextlib.suppress(Exception):
+            await self._room.local_participant.publish_data(payload, reliable=True, topic=topic)
+
     async def disconnect(self) -> None:
+        self._closing = True
         self._connected = False
         tasks = list(self._stream_tasks)
         for task in tasks:
@@ -240,6 +273,7 @@ class FakeRoomEndpoint(RoomEndpoint):
     _on_audio_frame: FrameHandler | None = None
     _on_disconnected: DisconnectHandler | None = None
     published_frames: list[PcmFrame] = field(default_factory=list)
+    published_data: list[tuple[str, bytes]] = field(default_factory=list)
     connect_calls: int = 0
     disconnect_calls: int = 0
 
@@ -269,6 +303,10 @@ class FakeRoomEndpoint(RoomEndpoint):
     async def publish_audio_frame(self, frame: PcmFrame) -> None:
         if self._connected:
             self.published_frames.append(frame)
+
+    async def publish_data(self, payload: bytes, *, topic: str = "tb.captions") -> None:
+        if self._connected:
+            self.published_data.append((topic, payload))
 
     async def disconnect(self) -> None:
         self._connected = False
