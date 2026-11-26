@@ -104,10 +104,18 @@ class _TalkBridgeAppState extends State<TalkBridgeApp> {
       _callController = widget.callController!;
       _internalCallController = false;
     } else {
+      // Wire transcript repo only when user has opted-in via saveLocalTranscripts.
+      // The preference is loaded before CallController is built in production;
+      // during hot-reload the flag defaults to false (no-op) for safety.
       _callController = CallController(
         liveKitService: _liveKitService,
         permissionService: widget.permissionService,
         transcriptRepository: SqfliteTranscriptRepository(),
+        // Opt-in gate: transcripts are saved only when the user has explicitly
+        // enabled "Save call transcripts locally" in Settings.
+        // The closure captures _controller by reference so it always reads the
+        // live value without storing a copy.
+        shouldPersistTranscripts: () => _controller.saveLocalTranscripts,
       );
       _internalCallController = true;
     }

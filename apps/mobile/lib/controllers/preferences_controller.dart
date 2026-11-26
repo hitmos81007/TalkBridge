@@ -30,6 +30,7 @@ class PreferencesController extends ChangeNotifier {
   String get myLanguage => _preferences.myLanguage;
   String get otherLanguage => _preferences.otherLanguage;
   bool get onboardingCompleted => _preferences.onboardingCompleted;
+  bool get saveLocalTranscripts => _preferences.saveLocalTranscripts;
 
   LanguageInfo get myLanguageInfo => _preferences.myLanguageInfo;
   LanguageInfo get otherLanguageInfo => _preferences.otherLanguageInfo;
@@ -83,6 +84,21 @@ class PreferencesController extends ChangeNotifier {
       await repository.savePreferences(updated);
     } catch (e) {
       _errorMessage = 'Failed to swap languages: $e';
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  /// Updates the local transcript save opt-in and persists immediately.
+  Future<void> updateSaveLocalTranscripts(bool value) async {
+    try {
+      final updated = _preferences.copyWith(saveLocalTranscripts: value);
+      _preferences = updated;
+      _errorMessage = null;
+      notifyListeners();
+      await repository.savePreferences(updated);
+    } catch (e) {
+      _errorMessage = 'Failed to save transcript preference: $e';
       notifyListeners();
       rethrow;
     }

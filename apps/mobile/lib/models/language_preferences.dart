@@ -51,6 +51,7 @@ class LanguagePreferences {
   final String myLanguage;
   final String otherLanguage;
   final bool onboardingCompleted;
+  final bool saveLocalTranscripts;
 
   static const int currentVersion = 1;
   static const String defaultMyLanguage = 'ta-IN';
@@ -61,6 +62,7 @@ class LanguagePreferences {
     this.myLanguage = defaultMyLanguage,
     this.otherLanguage = defaultOtherLanguage,
     this.onboardingCompleted = false,
+    this.saveLocalTranscripts = false,
   });
 
   static const LanguagePreferences initial = LanguagePreferences(
@@ -68,6 +70,7 @@ class LanguagePreferences {
     myLanguage: defaultMyLanguage,
     otherLanguage: defaultOtherLanguage,
     onboardingCompleted: false,
+    saveLocalTranscripts: false,
   );
 
   LanguageInfo get myLanguageInfo => LanguageInfo.byCode(myLanguage);
@@ -78,6 +81,7 @@ class LanguagePreferences {
     String? myLanguage,
     String? otherLanguage,
     bool? onboardingCompleted,
+    bool? saveLocalTranscripts,
   }) {
     final newMy = myLanguage ?? this.myLanguage;
     final newOther = otherLanguage ?? this.otherLanguage;
@@ -97,6 +101,7 @@ class LanguagePreferences {
       myLanguage: newMy,
       otherLanguage: newOther,
       onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
+      saveLocalTranscripts: saveLocalTranscripts ?? this.saveLocalTranscripts,
     );
   }
 
@@ -114,6 +119,7 @@ class LanguagePreferences {
       'my_language': myLanguage,
       'other_language': otherLanguage,
       'onboarding_completed': onboardingCompleted,
+      'save_local_transcripts': saveLocalTranscripts,
     };
   }
 
@@ -128,6 +134,7 @@ class LanguagePreferences {
       final myLang = map['my_language'] as String?;
       final otherLang = map['other_language'] as String?;
       final completed = map['onboarding_completed'] as bool? ?? false;
+      final saveTranscripts = map['save_local_transcripts'] as bool? ?? false;
       final ver = map['version'] as int? ?? currentVersion;
 
       // Validate codes and uniqueness
@@ -141,6 +148,7 @@ class LanguagePreferences {
           myLanguage: defaultMyLanguage,
           otherLanguage: defaultOtherLanguage,
           onboardingCompleted: completed,
+          saveLocalTranscripts: saveTranscripts,
         );
       }
 
@@ -149,6 +157,7 @@ class LanguagePreferences {
         myLanguage: myLang,
         otherLanguage: otherLang,
         onboardingCompleted: completed,
+        saveLocalTranscripts: saveTranscripts,
       );
     } catch (_) {
       return LanguagePreferences.initial;

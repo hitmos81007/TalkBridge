@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../app/app_theme.dart';
 import '../../controllers/call_controller.dart';
@@ -7,6 +9,9 @@ import '../../models/call_state.dart';
 import '../../models/language_preferences.dart';
 import '../../services/call_service.dart';
 import '../../services/permission_service.dart';
+
+// Native channel for sharing text via Android Intent (share_plus removed due to win32 conflict).
+const _shareChannel = MethodChannel('com.talkbridge/share');
 
 /// Screen representing an active, ringing, waiting, or terminating call session
 /// for both Mode A (Internet Call) and Mode B (Regular Number Call).
@@ -226,7 +231,13 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     widget.controller.onCallEnded(reason: 'Disconnected by user');
   }
 
+  /// Obtains the current GPS fix (requires location permission) and presents the
+  /// user with options to share the precise Google Maps link via Android share
+  /// sheet or copy it to the clipboard. Location is never stored persistently.
   Future<void> _onShareLocationPressed() async {
+    if (!mounted) return;
+
+    // 1. Check/request Android location permission (via injected PermissionService first for testability).
     final perms = widget.controller.permissionService;
     if (perms != null) {
       var status = await perms.checkLocationPermission();
@@ -236,35 +247,201 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
       if (status != AppPermissionStatus.granted) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Location permission is required to share your map location.'),
+          SnackBar(
+            content: Text(
+              status == AppPermissionStatus.permanentlyDenied
+                  ? 'Location permission is permanently denied. Enable it in System Settings.'
+                  : 'Location permission is required to share your map location.',
+            ),
             behavior: SnackBarBehavior.floating,
+            action: status == AppPermissionStatus.permanentlyDenied
+                ? SnackBarAction(
+                    label: 'Settings',
+                    onPressed: perms.openAppSettings,
+                  )
+                : null,
+          ),
+        );
+        return;
+      }
+    } else {
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              permission == LocationPermission.deniedForever
+                  ? 'Location permission is permanently denied. Enable it in System Settings.'
+                  : 'Location permission is required to share your map location.',
+            ),
+            behavior: SnackBarBehavior.floating,
+            action: permission == LocationPermission.deniedForever
+                ? SnackBarAction(
+                    label: 'Settings',
+                    onPressed: Geolocator.openAppSettings,
+                  )
+                : null,
           ),
         );
         return;
       }
     }
 
-    final uri = Uri.parse('https://www.google.com/maps/search/?api=1&query=My+Location');
-    try {
-      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!launched && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not open Google Maps on this device.'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    } catch (_) {
+    // 2. Check if location services (GPS/Network) are enabled.
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Could not open Google Maps on this device.'),
+          content: Text('Location services are disabled. Enable GPS in device settings.'),
           behavior: SnackBarBehavior.floating,
         ),
       );
+      return;
     }
+
+    // Show spinner while acquiring position.
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Row(children: [
+          SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
+          SizedBox(width: 12),
+          Text('Acquiring GPS fix…'),
+        ]),
+        duration: Duration(seconds: 10),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+
+    Position? position;
+    try {
+      position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 15),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not get GPS fix: $e'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
+    // 3. Build precise Maps URL — coordinates are NEVER persisted.
+    final lat = position.latitude.toStringAsFixed(6);
+    final lng = position.longitude.toStringAsFixed(6);
+    final mapsUrl =
+        'https://www.google.com/maps/search/?api=1&query=$lat,$lng';
+
+    // 4. Show bottom sheet with Share / Copy Link options.
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.location_on, color: AppColors.translationActive, size: 20),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'Share Location',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 20, color: AppColors.textMuted),
+                    onPressed: () => Navigator.of(sheetCtx).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '$lat, $lng',
+                style: const TextStyle(fontSize: 12, fontFamily: 'monospace', color: AppColors.textMuted),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Your precise location is shared only as a one-time link. It is never stored.',
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.4),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  icon: const Icon(Icons.share, size: 18),
+                  label: const Text('Share via Apps'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () async {
+                    Navigator.of(sheetCtx).pop();
+                    try {
+                      await _shareChannel.invokeMethod('shareText', {
+                        'text': 'My current location during our TalkBridge call:\n$mapsUrl',
+                      });
+                    } catch (_) {
+                      // Fallback: open in Maps if native share unavailable.
+                      final uri = Uri.parse(mapsUrl);
+                      if (await canLaunchUrl(uri)) {
+                        await launchUrl(uri, mode: LaunchMode.externalApplication);
+                      }
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.copy, size: 18),
+                  label: const Text('Copy Link'),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppColors.border),
+                    foregroundColor: AppColors.translationActive,
+                  ),
+                  onPressed: () async {
+                    Navigator.of(sheetCtx).pop();
+                    await Clipboard.setData(ClipboardData(text: mapsUrl));
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Location link copied to clipboard.'),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   String _formatDuration(Duration duration) {

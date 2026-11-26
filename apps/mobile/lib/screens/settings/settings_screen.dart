@@ -271,18 +271,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
-                    Row(
+                  children: [
+                    const Row(
                       children: [
                         Icon(Icons.shield_outlined, color: AppColors.translationActive, size: 20),
                         SizedBox(width: 10),
                         Text('Privacy-First Design', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                       ],
                     ),
-                    SizedBox(height: 8),
-                    Text(
-                      '• Zero Audio Retention: Call audio is processed in memory and discarded.\n• Local Storage Only: Transcripts remain strictly on your Android device.\n• Consent Disclosure: Counterpart receives an audible AI notice before translation starts.',
+                    const SizedBox(height: 8),
+                    const Text(
+                      '• Zero Audio Retention: Call audio is processed in memory and discarded.\n• Consent Disclosure: Counterpart receives an audible AI notice before translation starts.',
                       style: TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.5),
+                    ),
+                    const Divider(height: 24),
+                    // Transcript local-save opt-in (CP7B).
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: const [
+                              Text(
+                                'Save call transcripts locally',
+                                style: TextStyle(fontSize: 14, color: AppColors.textPrimary),
+                              ),
+                              SizedBox(height: 2),
+                              Text(
+                                'Transcripts are stored only on this device (SQLite). Never uploaded.',
+                                style: TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.4),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Switch(
+                          value: prefs.saveLocalTranscripts,
+                          activeColor: AppColors.translationActive,
+                          onChanged: (value) => prefs.updateSaveLocalTranscripts(value),
+                        ),
+                      ],
                     ),
                   ],
                 ),

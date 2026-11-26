@@ -16,6 +16,7 @@ class CallController extends ChangeNotifier {
   final LiveKitConnectionService? liveKitService;
   final PermissionService? permissionService;
   final TranscriptRepository? transcriptRepository;
+  final bool Function()? shouldPersistTranscripts;
   void Function(String callId)? onLocalWebRtcConnected;
   bool _isReconnecting = false;
   StreamSubscription<RoomConnectionState>? _liveKitSub;
@@ -30,6 +31,7 @@ class CallController extends ChangeNotifier {
     this.liveKitService,
     this.permissionService,
     this.transcriptRepository,
+    this.shouldPersistTranscripts,
     this.onLocalWebRtcConnected,
   }) : _session = initialSession ?? CallSession.idle() {
     _initLiveKitListeners();
@@ -656,6 +658,7 @@ class CallController extends ChangeNotifier {
     final repo = transcriptRepository;
     final callId = _session.callId;
     if (repo == null || callId == null || callId.isEmpty) return;
+    if (shouldPersistTranscripts != null && !shouldPersistTranscripts!()) return;
     await repo.upsertCallRecord(
       CallTranscriptRecord(
         callId: callId,
@@ -675,6 +678,7 @@ class CallController extends ChangeNotifier {
     final repo = transcriptRepository;
     final callId = _session.callId;
     if (repo == null || callId == null || callId.isEmpty) return;
+    if (shouldPersistTranscripts != null && !shouldPersistTranscripts!()) return;
     await repo.upsertCallRecord(
       CallTranscriptRecord(
         callId: callId,

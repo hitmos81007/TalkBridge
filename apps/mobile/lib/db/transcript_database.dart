@@ -82,6 +82,7 @@ abstract class TranscriptRepository {
   Future<List<CallTranscriptRecord>> listCallRecords();
   Future<void> deleteCallRecord(String callId);
   Future<void> clearAll();
+  Future<void> close();
 }
 
 /// Production SQLite implementation using `sqflite`.
@@ -243,6 +244,14 @@ class SqfliteTranscriptRepository implements TranscriptRepository {
     await db.delete('transcript_entries');
     await db.delete('call_transcripts');
   }
+
+  @override
+  Future<void> close() async {
+    if (_db != null && _db!.isOpen) {
+      await _db!.close();
+      _db = null;
+    }
+  }
 }
 
 /// Deterministic in-memory repository for unit and widget testing.
@@ -305,5 +314,10 @@ class InMemoryTranscriptRepository implements TranscriptRepository {
     _calls.clear();
     _entries.clear();
     _changeController.add(null);
+  }
+
+  @override
+  Future<void> close() async {
+    await _changeController.close();
   }
 }
