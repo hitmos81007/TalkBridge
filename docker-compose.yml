@@ -1,0 +1,12 @@
+services:
+  talkbridge-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      - services/backend/.env
+    environment:
+      - WORKER_SERVICE_DIR=/app/services/worker
+    restart: unless-stopped
