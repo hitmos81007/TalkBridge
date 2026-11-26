@@ -298,7 +298,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                               SizedBox(height: 2),
                               Text(
-                                'Transcripts are stored only on this device (SQLite). Never uploaded.',
+                                'Transcripts are stored only on this device (unencrypted SQLite; cloud backup disabled). Never uploaded.',
                                 style: TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.4),
                               ),
                             ],

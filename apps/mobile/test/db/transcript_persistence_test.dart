@@ -4,6 +4,7 @@ import 'package:talkbridge/app/app_theme.dart';
 import 'package:talkbridge/controllers/call_controller.dart';
 import 'package:talkbridge/db/transcript_database.dart';
 import 'package:talkbridge/models/caption_event.dart';
+import 'package:talkbridge/models/language_preferences.dart';
 import 'package:talkbridge/screens/call/active_call_screen.dart';
 import 'package:talkbridge/screens/history/history_screen.dart';
 import 'package:talkbridge/services/livekit_service.dart';
@@ -185,6 +186,47 @@ void main() {
       controller.onWebRtcConnected();
       await tester.pump();
       expect(find.text('Reconnecting audio...'), findsNothing);
+      controller.dispose();
+    });
+
+    test('CP8 Privacy: saveLocalTranscripts defaults to false, round-trips opt-in, and blocks persistence when off', () async {
+      const defaults = LanguagePreferences();
+      expect(defaults.saveLocalTranscripts, isFalse);
+
+      final optedIn = defaults.copyWith(saveLocalTranscripts: true);
+      final restored = LanguagePreferences.fromJson(optedIn.toJson());
+      expect(restored.saveLocalTranscripts, isTrue);
+
+      final repo = InMemoryTranscriptRepository();
+      final liveKit = FakeLiveKitConnectionService();
+      final controller = CallController(
+        liveKitService: liveKit,
+        transcriptRepository: repo,
+        shouldPersistTranscripts: () => false,
+      );
+      controller.startOutgoingCall(
+        destinationE164: '+919876543210',
+        myLanguage: 'ta-IN',
+        otherLanguage: 'te-IN',
+        callId: 'call-privacy-off',
+      );
+      liveKit.simulateCaption(
+        CaptionEntry(
+          sessionId: 'call-privacy-off',
+          seq: 1,
+          utteranceId: 'u-priv-1',
+          direction: 'app_to_pstn',
+          sourceLanguage: 'ta-IN',
+          targetLanguage: 'te-IN',
+          sourceText: 'வணக்கம்',
+          translatedText: 'నమస్కారం',
+          isFinal: true,
+          receivedAt: DateTime.now(),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final calls = await repo.listCallRecords();
+      expect(calls, isEmpty);
       controller.dispose();
     });
   });
