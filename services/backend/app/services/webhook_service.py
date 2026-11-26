@@ -25,7 +25,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.core.security import _dev_devices_by_id
 from app.models.call import CallEvent, CallSession
+from app.models.device import AppDevice, UserPreference
 from app.models.webhook import WebhookEvent
 from app.schemas.call import TERMINAL_CALL_STATUSES
 from app.schemas.webhook import WebhookAckResponse
@@ -34,6 +36,7 @@ from app.services.call_session_service import (
     _dev_sessions,
     apply_status_transition,
 )
+from app.services.livekit_service import get_app_room_name
 
 logger = logging.getLogger("talkbridge.webhooks")
 
@@ -103,6 +106,119 @@ def _check_duplicate_webhook(
         ).first()
         return existing is not None
     return (provider, external_event_id) in _dev_webhook_events
+
+
+def _parse_pstn_room_session_id(room_name: str | None) -> uuid.UUID | None:
+    """Validates canonical `tb-call-{uuid}-pstn` room name and extracts session UUID."""
+    if not room_name or not room_name.startswith("tb-call-") or not room_name.endswith("-pstn"):
+        return None
+    raw_id = room_name[len("tb-call-") : -len("-pstn")]
+    try:
+        return uuid.UUID(raw_id)
+    except ValueError:
+        return None
+
+
+def _resolve_active_device_for_did(
+    db: Session | None,
+    settings: Settings,
+    did_e164: str | None,
+) -> tuple[AppDevice | None, str | None]:
+    """
+    Resolves an assigned Exophone DID to exactly one active AppDevice.
+    Never falls back to an unrestricted default device.
+    """
+    if not did_e164:
+        return None, "Missing called DID number on inbound SIP event"
+    normalized = did_e164.strip()
+    matches: list[AppDevice] = []
+    if db is not None:
+        matches = list(db.scalars(select(AppDevice).where(AppDevice.assigned_did_e164 == normalized)).all())
+    if not matches and settings.ENVIRONMENT == "development":
+        matches = [d for d in _dev_devices_by_id.values() if d.assigned_did_e164 == normalized]
+
+    if not matches:
+        return None, f"Unknown or unassigned DID '{normalized}'"
+    if len(matches) > 1:
+        return None, f"Ambiguous DID assignment for '{normalized}'"
+
+    target = matches[0]
+    if target.status != "active":
+        return None, f"Target device '{target.id}' is inactive ({target.status})"
+    return target, None
+
+
+def _bootstrap_inbound_pstn_session(
+    *,
+    db: Session | None,
+    settings: Settings,
+    room_name: str | None,
+    participant_identity: str | None,
+    attributes: dict[str, Any],
+    sip_call_id: str | None,
+    sip_call_status: str | None,
+) -> tuple[CallSession | None, str]:
+    """
+    Idempotently bootstraps an incoming Mode B CallSession from an authenticated LiveKit SIP webhook.
+    Rejects unknown DIDs, arbitrary room names, and inactive devices.
+    """
+    session_id = _parse_pstn_room_session_id(room_name)
+    if session_id is None:
+        return None, "Invalid or non-canonical PSTN room name for inbound SIP bootstrap"
+
+    did_e164 = (
+        str(
+            attributes.get("sip.trunkPhoneNumber")
+            or attributes.get("sip.calledNumber")
+            or attributes.get("sip.to")
+            or ""
+        ).strip()
+        or None
+    )
+    caller_e164 = str(attributes.get("sip.phoneNumber") or attributes.get("sip.from") or "").strip() or None
+
+    device, reject_reason = _resolve_active_device_for_did(db, settings, did_e164)
+    if device is None:
+        return None, reject_reason or "DID resolution failed"
+
+    my_lang = "ta-IN"
+    other_lang = "te-IN"
+    if db is not None:
+        pref = db.scalars(select(UserPreference).where(UserPreference.device_id == device.id)).first()
+        if pref is not None:
+            my_lang = pref.my_language
+            other_lang = pref.other_language
+
+    now = datetime.now(UTC)
+    initial_status = (
+        "waiting_for_app" if (sip_call_status or "ringing") in ("ringing", "dialing", "active") else "created"
+    )
+    session = CallSession(
+        id=session_id,
+        device_id=device.id,
+        call_type="regular_number",
+        direction="incoming",
+        status=initial_status,
+        mode="passthrough",
+        worker_status="idle",
+        my_language=my_lang,
+        other_language=other_lang,
+        caller_e164=caller_e164,
+        callee_e164=did_e164,
+        did_e164=did_e164,
+        app_room_name=get_app_room_name(session_id),
+        pstn_room_name=room_name,
+        provider_call_id=sip_call_id,
+        sip_participant_identity=participant_identity,
+        started_at=now,
+        created_at=now,
+    )
+    if db is not None:
+        db.add(session)
+        db.flush()
+    else:
+        _dev_sessions[str(session_id)] = session
+    return session, "bootstrapped"
 
 
 def _persist_webhook_and_call_event(
@@ -254,7 +370,44 @@ def process_livekit_webhook(
         "disconnect_reason": _map_disconnect_reason(disconnect_reason) if disconnect_reason else None,
     }
 
+    is_sip_event = participant_kind == lk_models.ParticipantInfo.Kind.SIP or (
+        room_name is not None and room_name.endswith("-pstn") and sip_call_status is not None
+    )
+
     if session is None:
+        if (
+            is_sip_event
+            and event_name in ("participant_joined", "room_started")
+            and (sip_call_status or "ringing") != "hangup"
+        ):
+            bootstrapped, bootstrap_msg = _bootstrap_inbound_pstn_session(
+                db=db,
+                settings=settings,
+                room_name=room_name,
+                participant_identity=participant_identity,
+                attributes=attributes,
+                sip_call_id=sip_call_id,
+                sip_call_status=sip_call_status,
+            )
+            if bootstrapped is not None:
+                _persist_webhook_and_call_event(
+                    db=db,
+                    provider="livekit",
+                    external_event_id=external_event_id,
+                    call_id=bootstrapped.id,
+                    sanitized_meta={**sanitized_meta, "inbound_did": bootstrapped.did_e164},
+                    webhook_status="processed",
+                    call_event_type="inbound_pstn_received",
+                )
+                return WebhookAckResponse(
+                    status="processed",
+                    provider="livekit",
+                    external_event_id=external_event_id,
+                    call_id=bootstrapped.id,
+                    detail="Inbound PSTN DID session bootstrapped",
+                )
+            sanitized_meta["bootstrap_rejected"] = bootstrap_msg
+
         _persist_webhook_and_call_event(
             db=db,
             provider="livekit",
@@ -267,7 +420,7 @@ def process_livekit_webhook(
             status="ignored",
             provider="livekit",
             external_event_id=external_event_id,
-            detail="No matching CallSession found",
+            detail=sanitized_meta.get("bootstrap_rejected") or "No matching CallSession found",
         )
 
     # Terminal state protection: never resurrect ended/failed/expired calls

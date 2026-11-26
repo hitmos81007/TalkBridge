@@ -219,6 +219,8 @@ def test_cross_device_authorization_and_expired_token_rejection(control_plane_cl
 def test_mode_change_requires_active_call_and_consent_notice(control_plane_client):
     """Translation mode ignores client-supplied worker_ready/consent flags and requires server+worker+remote consent."""
     client, _, test_settings = control_plane_client
+    coord = FakeWorkerCoordinator(auto_ready=False)
+    app.dependency_overrides[get_worker_coordinator] = lambda: coord
     dev_id, tok = _register_device(client)
     headers = {"Authorization": f"Bearer {tok}"}
 

@@ -32,11 +32,14 @@ from app.services.call_session_service import (
     confirm_pstn_remote_consent,
     decline_or_end_call,
     initiate_outgoing_call,
+    list_pending_incoming_pstn_calls,
     load_owned_session,
+    record_pstn_disclosure_published,
     register_dev_call_session,
     resolve_app_room_token,
 )
 from app.services.livekit_service import LiveKitCloudSipGateway, LiveKitSipGateway
+from app.services.pstn_readiness_service import evaluate_pstn_readiness
 from app.services.worker_manager import WorkerCoordinator, get_worker_coordinator
 
 logger = logging.getLogger("talkbridge.calls")
@@ -51,12 +54,32 @@ def get_sip_gateway(settings: Settings = Depends(get_settings)) -> LiveKitSipGat
 __all__ = ["router", "register_dev_call_session", "get_sip_gateway"]
 
 
+@router.get(
+    "/pstn/readiness",
+    summary="Evaluate PSTN Provider Readiness",
+    description="Returns sanitized inbound and outbound Mode B (Exotel + LiveKit SIP) readiness without leaking secrets.",
+)
+async def get_pstn_readiness(
+    probe: bool = False,
+    current_device: AppDevice = Depends(get_current_device),
+    settings: Settings = Depends(get_settings),
+    sip_gateway: LiveKitSipGateway = Depends(get_sip_gateway),
+) -> dict[str, object]:
+    _ = current_device
+    report = await evaluate_pstn_readiness(
+        settings=settings,
+        sip_gateway=sip_gateway,
+        probe_external=probe,
+    )
+    return report.to_dict()
+
+
 @router.post(
     "/outgoing",
     response_model=CallOutgoingResponse,
     status_code=status.HTTP_200_OK,
     summary="Initiate Outgoing PSTN Call",
-    description="Creates a call session, mints App-room token, and originates PSTN SIP leg if configured.",
+    description="Creates a call session, mints App-room token, originates PSTN SIP leg, and starts isolated worker.",
 )
 async def create_outgoing_call(
     payload: CallSessionCreate,
@@ -65,6 +88,7 @@ async def create_outgoing_call(
     db: Session | None = Depends(get_db),
     settings: Settings = Depends(get_settings),
     sip_gateway: LiveKitSipGateway = Depends(get_sip_gateway),
+    worker_coordinator: WorkerCoordinator = Depends(get_worker_coordinator),
 ) -> CallOutgoingResponse:
     return await initiate_outgoing_call(
         payload=payload,
@@ -73,7 +97,22 @@ async def create_outgoing_call(
         db=db,
         settings=settings,
         sip_gateway=sip_gateway,
+        worker_coordinator=worker_coordinator,
     )
+
+
+@router.get(
+    "/incoming/pending",
+    response_model=list[CallSessionResponse],
+    summary="List Pending Incoming PSTN DID Calls",
+    description="Returns incoming regular-number DID calls awaiting App user acceptance.",
+)
+def get_pending_incoming_calls(
+    current_device: AppDevice = Depends(get_current_device),
+    db: Session | None = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> list[CallSessionResponse]:
+    return list_pending_incoming_pstn_calls(device=current_device, db=db, settings=settings)
 
 
 @router.get(
@@ -116,6 +155,28 @@ async def update_call_mode(
 
 
 @router.post(
+    "/{call_id}/pstn-disclosure",
+    response_model=CallActionResponse,
+    summary="Record Audible PSTN AI Disclosure Published",
+    description="Authenticated worker callback confirming the Tamil/Telugu disclosure notice was published into -pstn.",
+)
+def confirm_pstn_disclosure(
+    call_id: uuid.UUID,
+    authorization: str | None = Header(default=None),
+    x_talkbridge_worker_secret: str | None = Header(default=None, alias="X-TalkBridge-Worker-Secret"),
+    db: Session | None = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> CallActionResponse:
+    return record_pstn_disclosure_published(
+        call_id=call_id,
+        authorization_header=authorization,
+        worker_secret_header=x_talkbridge_worker_secret,
+        db=db,
+        settings=settings,
+    )
+
+
+@router.post(
     "/{call_id}/pstn-consent-confirm",
     response_model=CallActionResponse,
     summary="Confirm Positive PSTN Participant AI Consent",
@@ -141,16 +202,23 @@ def confirm_pstn_consent(
     "/{call_id}/accept",
     response_model=CallActionResponse,
     summary="Accept Incoming Call",
-    description="Accepts a waiting incoming call in passthrough mode and issues App room token.",
+    description="Accepts a waiting incoming call in passthrough mode, starts isolated worker, and issues App room token.",
 )
 async def accept_incoming(
     call_id: uuid.UUID,
     current_device: AppDevice = Depends(get_current_device),
     db: Session | None = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    worker_coordinator: WorkerCoordinator = Depends(get_worker_coordinator),
 ) -> CallActionResponse:
     session = load_owned_session(session_id=call_id, device=current_device, db=db, settings=settings)
-    return await accept_call_session(session=session, device=current_device, db=db, settings=settings)
+    return await accept_call_session(
+        session=session,
+        device=current_device,
+        db=db,
+        settings=settings,
+        worker_coordinator=worker_coordinator,
+    )
 
 
 @router.post(
@@ -165,6 +233,7 @@ async def decline_incoming(
     db: Session | None = Depends(get_db),
     settings: Settings = Depends(get_settings),
     sip_gateway: LiveKitSipGateway = Depends(get_sip_gateway),
+    worker_coordinator: WorkerCoordinator = Depends(get_worker_coordinator),
 ) -> CallActionResponse:
     session = load_owned_session(session_id=call_id, device=current_device, db=db, settings=settings)
     return await decline_or_end_call(
@@ -173,6 +242,7 @@ async def decline_incoming(
         db=db,
         sip_gateway=sip_gateway,
         is_decline=True,
+        worker_coordinator=worker_coordinator,
     )
 
 
@@ -189,6 +259,7 @@ async def end_call(
     db: Session | None = Depends(get_db),
     settings: Settings = Depends(get_settings),
     sip_gateway: LiveKitSipGateway = Depends(get_sip_gateway),
+    worker_coordinator: WorkerCoordinator = Depends(get_worker_coordinator),
 ) -> CallActionResponse:
     session = load_owned_session(session_id=call_id, device=current_device, db=db, settings=settings)
     return await decline_or_end_call(
@@ -197,6 +268,7 @@ async def end_call(
         db=db,
         sip_gateway=sip_gateway,
         is_decline=False,
+        worker_coordinator=worker_coordinator,
     )
 
 

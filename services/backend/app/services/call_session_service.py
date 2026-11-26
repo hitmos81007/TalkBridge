@@ -301,6 +301,7 @@ async def initiate_outgoing_call(
     db: Session | None,
     settings: Settings,
     sip_gateway: LiveKitSipGateway,
+    worker_coordinator: WorkerCoordinator | None = None,
 ) -> CallOutgoingResponse:
     """
     Creates an outgoing PSTN call session and requests SIP leg origination when configured.
@@ -408,6 +409,38 @@ async def initiate_outgoing_call(
             "sip_origination_requested",
             {"pstn_room": pstn_room, "sip_call_id": sip_res.sip_call_id},
         )
+
+        # 6. Start isolated two-room interpreter worker for Mode B regular_number call
+        coordinator = worker_coordinator or get_default_worker_coordinator()
+        worker_status = await coordinator.start_worker(
+            call_id=session_id,
+            call_type="regular_number",
+            app_room_name=app_room,
+            other_room_name=pstn_room,
+            my_language=payload.my_language,
+            other_language=payload.other_language,
+            caller_identity=str(device.id),
+            other_identity=sip_res.participant_identity,
+            settings=settings,
+        )
+        session.worker_status = worker_status
+        if worker_status == "failed":
+            apply_status_transition(session, "failed", now=datetime.now(UTC), end_reason="worker_startup_failed")
+            _record_event(db, session_id, "worker_startup_failed", {})
+            if db is not None:
+                db.commit()
+                db.refresh(session)
+            await sip_gateway.disconnect_call_rooms(
+                app_room_name=app_room,
+                pstn_room_name=pstn_room,
+                peer_room_name=None,
+                sip_participant_identity=sip_res.participant_identity,
+            )
+            return CallOutgoingResponse(
+                session=CallSessionResponse.model_validate(session),
+                app_room_token=None,
+            )
+
         if db is not None:
             db.commit()
             db.refresh(session)
@@ -524,6 +557,85 @@ async def change_call_mode(
     return CallActionResponse(session=CallSessionResponse.model_validate(session))
 
 
+def list_pending_incoming_pstn_calls(
+    *,
+    device: AppDevice,
+    db: Session | None,
+    settings: Settings,
+) -> list[CallSessionResponse]:
+    """Lists active incoming regular-number DID calls awaiting App acceptance."""
+    sessions: list[CallSession] = []
+    if db is not None:
+        sessions = list(
+            db.scalars(
+                select(CallSession)
+                .where(
+                    CallSession.device_id == device.id,
+                    CallSession.call_type == "regular_number",
+                    CallSession.direction == "incoming",
+                    CallSession.status == "waiting_for_app",
+                )
+                .order_by(CallSession.created_at.desc())
+            ).all()
+        )
+    elif settings.ENVIRONMENT == "development":
+        sessions = [
+            s
+            for s in _dev_sessions.values()
+            if str(s.device_id) == str(device.id)
+            and s.call_type == "regular_number"
+            and s.direction == "incoming"
+            and s.status == "waiting_for_app"
+        ]
+        sessions.sort(key=lambda s: s.created_at or datetime.now(UTC), reverse=True)
+    return [CallSessionResponse.model_validate(s) for s in sessions]
+
+
+def record_pstn_disclosure_published(
+    *,
+    call_id: uuid.UUID,
+    authorization_header: str | None,
+    worker_secret_header: str | None,
+    db: Session | None,
+    settings: Settings,
+) -> CallActionResponse:
+    """
+    Records that the isolated worker generated and published the audible Tamil/Telugu
+    AI translation disclosure into the PSTN room. Strictly worker-authenticated.
+    """
+    worker_secret = get_worker_secret(settings)
+    bearer = extract_bearer_token(authorization_header)
+    authorized = False
+    if bearer and verify_worker_session_token(bearer, call_id, worker_secret) is not None:
+        authorized = True
+    elif worker_secret_header and hmac.compare_digest(worker_secret_header, worker_secret):
+        authorized = True
+
+    if not authorized:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid worker authorization for PSTN disclosure confirmation",
+        )
+
+    session: CallSession | None = None
+    if db is not None:
+        session = db.scalars(select(CallSession).where(CallSession.id == call_id)).first()
+    if session is None and settings.ENVIRONMENT == "development":
+        session = _dev_sessions.get(str(call_id))
+    if session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Call session '{call_id}' not found")
+    if session.status in TERMINAL_CALL_STATUSES:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail=f"Call terminated ({session.status})")
+
+    if session.consent_notice_at is None:
+        session.consent_notice_at = datetime.now(UTC)
+    _record_event(db, session.id, "pstn_disclosure_published", {})
+    if db is not None:
+        db.commit()
+        db.refresh(session)
+    return CallActionResponse(session=CallSessionResponse.model_validate(session))
+
+
 def confirm_pstn_remote_consent(
     *,
     call_id: uuid.UUID,
@@ -575,6 +687,7 @@ async def accept_call_session(
     device: AppDevice,
     db: Session | None,
     settings: Settings,
+    worker_coordinator: WorkerCoordinator | None = None,
 ) -> CallActionResponse:
     """Accepts a pending incoming DID call in initial passthrough mode and issues app room token."""
     if session.status in TERMINAL_CALL_STATUSES:
@@ -596,9 +709,34 @@ async def accept_call_session(
     if session.status == "waiting_for_app":
         apply_status_transition(session, "connecting", now=datetime.now(UTC))
         _record_event(db, session.id, "app_accepted", {"mode": session.mode})
-        if db is not None:
-            db.commit()
-            db.refresh(session)
+
+    if session.call_type == "regular_number" and session.pstn_room_name:
+        coordinator = worker_coordinator or get_default_worker_coordinator()
+        worker_status = await coordinator.start_worker(
+            call_id=session.id,
+            call_type="regular_number",
+            app_room_name=session.app_room_name,
+            other_room_name=session.pstn_room_name,
+            my_language=session.my_language,
+            other_language=session.other_language,
+            caller_identity=str(device.id),
+            other_identity=session.sip_participant_identity,
+            settings=settings,
+        )
+        session.worker_status = worker_status
+        if worker_status == "failed":
+            apply_status_transition(session, "failed", now=datetime.now(UTC), end_reason="worker_startup_failed")
+            if db is not None:
+                db.commit()
+                db.refresh(session)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Interpreter worker failed to start for incoming call",
+            )
+
+    if db is not None:
+        db.commit()
+        db.refresh(session)
 
     token = resolve_app_room_token(session=session, device=device, settings=settings)
     return CallActionResponse(
