@@ -37,6 +37,7 @@ from app.services.livekit_service import (
     get_app_room_name,
     get_pstn_room_name,
 )
+from app.services.worker_manager import WorkerCoordinator, get_default_worker_coordinator
 
 logger = logging.getLogger("talkbridge.call_control")
 
@@ -262,8 +263,9 @@ def load_owned_session(
     device: AppDevice,
     db: Session | None,
     settings: Settings,
+    allow_peer: bool = False,
 ) -> CallSession:
-    """Loads CallSession enforcing existence (404) and owning device verification (403)."""
+    """Loads CallSession enforcing existence (404) and participant ownership verification (403)."""
     session: CallSession | None = None
     if db is not None:
         session = db.scalars(select(CallSession).where(CallSession.id == session_id)).first()
@@ -275,7 +277,9 @@ def load_owned_session(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Call session '{session_id}' not found",
         )
-    if str(session.device_id) != str(device.id):
+    is_owner = str(session.device_id) == str(device.id)
+    is_peer = allow_peer and session.peer_device_id is not None and str(session.peer_device_id) == str(device.id)
+    if not (is_owner or is_peer):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied: Call session belongs to another device",
@@ -511,21 +515,28 @@ async def decline_or_end_call(
     db: Session | None,
     sip_gateway: LiveKitSipGateway,
     is_decline: bool = False,
+    worker_coordinator: WorkerCoordinator | None = None,
 ) -> CallActionResponse:
-    """Idempotently terminates a call session and tears down both LiveKit rooms and SIP leg."""
+    """Idempotently terminates a call session and tears down both LiveKit rooms, SIP leg, and worker."""
     if session.status in TERMINAL_CALL_STATUSES:
         return CallActionResponse(session=CallSessionResponse.model_validate(session))
 
     reason = req.reason if not is_decline else "app_declined"
     apply_status_transition(session, "ended", now=datetime.now(UTC), end_reason=reason)
+    if session.worker_status in ("starting", "ready"):
+        session.worker_status = "stopped"
     _record_event(db, session.id, "declined" if is_decline else "ended", {"reason": reason})
     if db is not None:
         db.commit()
         db.refresh(session)
 
+    coordinator = worker_coordinator or get_default_worker_coordinator()
+    await coordinator.stop_worker(session.id)
+
     await sip_gateway.disconnect_call_rooms(
         app_room_name=session.app_room_name,
         pstn_room_name=session.pstn_room_name,
+        peer_room_name=session.peer_room_name,
         sip_participant_identity=session.sip_participant_identity,
     )
     return CallActionResponse(session=CallSessionResponse.model_validate(session))
