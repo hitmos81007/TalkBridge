@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -90,6 +91,7 @@ class BidirectionalInterpreterWorker:
         frame_duration_ms: int = 20,
         max_queue_items: int = 32,
         consent_confirmed: bool = False,
+        session_id: str | None = None,
     ) -> None:
         other_endpoint = peer_endpoint or pstn_endpoint
         if other_endpoint is None:
@@ -101,6 +103,8 @@ class BidirectionalInterpreterWorker:
         if app_endpoint.worker_identity == other_endpoint.worker_identity:
             raise ValueError("Worker identities across App and counterpart rooms must remain distinct")
         validate_language_pair(my_language, other_language)
+
+        self.session_id = session_id or ""
 
         self.app_endpoint = app_endpoint
         self.pstn_endpoint = other_endpoint
@@ -440,6 +444,32 @@ class BidirectionalInterpreterWorker:
                             is_final=False,
                         )
                     )
+            seq_num = 0
+            raw_seq = getattr(ev, "utterance_idx", 0)
+            if isinstance(raw_seq, int):
+                seq_num = raw_seq
+            elif isinstance(raw_seq, str) and raw_seq.isdigit():
+                seq_num = int(raw_seq)
+
+            # Publish live partial caption packet over data channel
+            caption_data = json.dumps(
+                {
+                    "type": "caption",
+                    "session_id": str(getattr(self, "session_id", "") or ""),
+                    "seq": seq_num,
+                    "utterance_id": ev.utterance_id,
+                    "direction": direction,
+                    "source_language": source_language,
+                    "target_language": target_language,
+                    "source_text": ev.text,
+                    "translated_text": "",
+                    "is_final": False,
+                }
+            ).encode("utf-8")
+            with contextlib.suppress(Exception):
+                await self.app_endpoint.publish_data(caption_data, topic="tb.captions")
+                if self.call_type == "internet":
+                    await self.pstn_endpoint.publish_data(caption_data, topic="tb.captions")
             return
 
         # Deduplicate final utterances before enqueueing
@@ -516,6 +546,32 @@ class BidirectionalInterpreterWorker:
                                 is_final=True,
                             )
                         )
+                seq_num = 0
+                raw_seq = getattr(ev, "utterance_idx", 0)
+                if isinstance(raw_seq, int):
+                    seq_num = raw_seq
+                elif isinstance(raw_seq, str) and raw_seq.isdigit():
+                    seq_num = int(raw_seq)
+
+                # Publish final caption packet over LiveKit room data channel
+                caption_final_data = json.dumps(
+                    {
+                        "type": "caption",
+                        "session_id": str(getattr(self, "session_id", "") or ""),
+                        "seq": seq_num,
+                        "utterance_id": ev.utterance_id,
+                        "direction": direction,
+                        "source_language": source_language,
+                        "target_language": target_language,
+                        "source_text": ev.text,
+                        "translated_text": tr_res.translated_text,
+                        "is_final": True,
+                    }
+                ).encode("utf-8")
+                with contextlib.suppress(Exception):
+                    await self.app_endpoint.publish_data(caption_final_data, topic="tb.captions")
+                    if self.call_type == "internet":
+                        await self.pstn_endpoint.publish_data(caption_final_data, topic="tb.captions")
 
                 # 2. Stream TTS chunks and publish directly to opposite destination room
                 first_ttfc_ms: float | None = None

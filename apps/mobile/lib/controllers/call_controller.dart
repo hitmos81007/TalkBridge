@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/call_session.dart';
 import '../models/call_state.dart';
+import '../models/caption_event.dart';
 import '../services/livekit_service.dart';
 import '../services/permission_service.dart';
 
@@ -17,6 +18,9 @@ class CallController extends ChangeNotifier {
   StreamSubscription<RoomConnectionState>? _liveKitSub;
   StreamSubscription<bool>? _micSub;
   StreamSubscription<bool>? _speakerSub;
+  StreamSubscription<CaptionEntry>? _captionSub;
+  StreamSubscription<WorkerStatusDataEvent>? _workerStatusSub;
+  final List<CaptionEntry> _captions = [];
 
   CallController({
     CallSession? initialSession,
@@ -66,7 +70,46 @@ class CallController extends ChangeNotifier {
       _session = _session.copyWith(isSpeakerphoneOn: enabled);
       notifyListeners();
     });
+
+    _captionSub = liveKitService!.captionStream.listen((caption) {
+      if (isTerminated) return;
+      // Scoped strictly to the active call session to reject stale turns
+      if (_session.callId != null &&
+          _session.callId!.isNotEmpty &&
+          caption.sessionId.isNotEmpty &&
+          caption.sessionId != _session.callId) {
+        return;
+      }
+      final existingIndex = _captions.indexWhere((c) => c.utteranceId == caption.utteranceId);
+      if (existingIndex >= 0) {
+        _captions[existingIndex] = caption;
+      } else {
+        _captions.add(caption);
+        if (_captions.length > 50) {
+          _captions.removeAt(0);
+        }
+      }
+      notifyListeners();
+    });
+
+    _workerStatusSub = liveKitService!.workerStatusStream.listen((event) {
+      if (isTerminated) return;
+      if (_session.callId != null &&
+          _session.callId!.isNotEmpty &&
+          event.sessionId.isNotEmpty &&
+          event.sessionId != _session.callId) {
+        return;
+      }
+      if (event.workerState.isNotEmpty) {
+        _session = _session.copyWith(
+          isWorkerReady: event.workerState.startsWith('ready'),
+        );
+        notifyListeners();
+      }
+    });
   }
+
+  List<CaptionEntry> get captions => List.unmodifiable(_captions);
 
   CallSession get session => _session;
   CallType get callType => _session.callType;
@@ -114,6 +157,9 @@ class CallController extends ChangeNotifier {
     _liveKitSub?.cancel();
     _micSub?.cancel();
     _speakerSub?.cancel();
+    _captionSub?.cancel();
+    _workerStatusSub?.cancel();
+    _captions.clear();
     super.dispose();
   }
 

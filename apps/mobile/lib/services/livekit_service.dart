@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:livekit_client/livekit_client.dart';
+import '../models/caption_event.dart';
 import 'permission_service.dart';
 
 /// Connection state for LiveKit media room.
@@ -48,6 +50,12 @@ abstract class LiveKitConnectionService {
   /// Stream of remote participant audio tracks (e.g. from translation pipeline).
   Stream<RemoteTrackEvent> get remoteTrackStream;
 
+  /// Stream of live caption events received over LiveKit data channel (`tb.captions`).
+  Stream<CaptionEntry> get captionStream;
+
+  /// Stream of worker status events received over LiveKit data channel (`tb.worker_status`).
+  Stream<WorkerStatusDataEvent> get workerStatusStream;
+
   /// Stream of microphone mute/unmute state changes.
   Stream<bool> get microphoneStateStream;
 
@@ -79,6 +87,10 @@ class DefaultLiveKitConnectionService implements LiveKitConnectionService {
       StreamController<RoomConnectionState>.broadcast();
   final StreamController<RemoteTrackEvent> _trackController =
       StreamController<RemoteTrackEvent>.broadcast();
+  final StreamController<CaptionEntry> _captionController =
+      StreamController<CaptionEntry>.broadcast();
+  final StreamController<WorkerStatusDataEvent> _workerStatusController =
+      StreamController<WorkerStatusDataEvent>.broadcast();
   final StreamController<bool> _microphoneController =
       StreamController<bool>.broadcast();
   final StreamController<bool> _speakerphoneController =
@@ -105,6 +117,12 @@ class DefaultLiveKitConnectionService implements LiveKitConnectionService {
 
   @override
   Stream<RemoteTrackEvent> get remoteTrackStream => _trackController.stream;
+
+  @override
+  Stream<CaptionEntry> get captionStream => _captionController.stream;
+
+  @override
+  Stream<WorkerStatusDataEvent> get workerStatusStream => _workerStatusController.stream;
 
   @override
   Stream<bool> get microphoneStateStream => _microphoneController.stream;
@@ -176,6 +194,24 @@ class DefaultLiveKitConnectionService implements LiveKitConnectionService {
               isMuted: true,
             ),
           );
+        })
+        ..on<DataReceivedEvent>((event) {
+          try {
+            final text = utf8.decode(event.data);
+            final jsonMap = jsonDecode(text);
+            if (jsonMap is Map<String, dynamic>) {
+              final caption = CaptionEntry.tryParseJson(jsonMap);
+              if (caption != null) {
+                _captionController.add(caption);
+              }
+              final workerStatus = WorkerStatusDataEvent.tryParseJson(jsonMap);
+              if (workerStatus != null) {
+                _workerStatusController.add(workerStatus);
+              }
+            }
+          } catch (_) {
+            // Ignore non-JSON or corrupted packets safely
+          }
         });
 
       await _room!.connect(serverUrl, roomToken).timeout(
@@ -246,6 +282,8 @@ class DefaultLiveKitConnectionService implements LiveKitConnectionService {
     await _room?.dispose();
     await _stateController.close();
     await _trackController.close();
+    await _captionController.close();
+    await _workerStatusController.close();
     await _microphoneController.close();
     await _speakerphoneController.close();
   }
@@ -257,6 +295,10 @@ class FakeLiveKitConnectionService implements LiveKitConnectionService {
       StreamController<RoomConnectionState>.broadcast();
   final StreamController<RemoteTrackEvent> _trackController =
       StreamController<RemoteTrackEvent>.broadcast();
+  final StreamController<CaptionEntry> _captionController =
+      StreamController<CaptionEntry>.broadcast();
+  final StreamController<WorkerStatusDataEvent> _workerStatusController =
+      StreamController<WorkerStatusDataEvent>.broadcast();
   final StreamController<bool> _microphoneController =
       StreamController<bool>.broadcast();
   final StreamController<bool> _speakerphoneController =
@@ -292,6 +334,12 @@ class FakeLiveKitConnectionService implements LiveKitConnectionService {
   Stream<RemoteTrackEvent> get remoteTrackStream => _trackController.stream;
 
   @override
+  Stream<CaptionEntry> get captionStream => _captionController.stream;
+
+  @override
+  Stream<WorkerStatusDataEvent> get workerStatusStream => _workerStatusController.stream;
+
+  @override
   Stream<bool> get microphoneStateStream => _microphoneController.stream;
 
   @override
@@ -314,6 +362,14 @@ class FakeLiveKitConnectionService implements LiveKitConnectionService {
   void simulateSpeakerphoneState(bool enabled) {
     _isSpeakerphoneEnabled = enabled;
     _speakerphoneController.add(enabled);
+  }
+
+  void simulateCaption(CaptionEntry caption) {
+    _captionController.add(caption);
+  }
+
+  void simulateWorkerStatus(WorkerStatusDataEvent event) {
+    _workerStatusController.add(event);
   }
 
   @override
@@ -373,6 +429,8 @@ class FakeLiveKitConnectionService implements LiveKitConnectionService {
   Future<void> dispose() async {
     await _stateController.close();
     await _trackController.close();
+    await _captionController.close();
+    await _workerStatusController.close();
     await _microphoneController.close();
     await _speakerphoneController.close();
   }

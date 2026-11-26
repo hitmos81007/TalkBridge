@@ -334,6 +334,7 @@ async def run_worker(
         sample_rate=settings.sample_rate,
         frame_duration_ms=settings.frame_duration_ms,
         consent_confirmed=consent_confirmed,
+        session_id=str(session_id),
     )
 
     stop_event = asyncio.Event()

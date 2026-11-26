@@ -523,22 +523,90 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
                             ],
                           ),
                           const SizedBox(height: 16),
-                          Center(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 16),
-                              child: Text(
-                                controller.isTranslated
-                                    ? 'AI translation active. Live spoken turns appear here via encrypted room data channel without server storage.'
-                                    : 'Call connected in pass-through mode. Tap "Start Translation" below to activate real-time speech translation.',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  color: AppColors.textMuted,
-                                  height: 1.45,
+                          if (controller.captions.isNotEmpty)
+                            Container(
+                              constraints: const BoxConstraints(maxHeight: 180),
+                              child: ListView.builder(
+                                shrinkWrap: true,
+                                reverse: true,
+                                itemCount: controller.captions.length,
+                                itemBuilder: (ctx, idx) {
+                                  final caption = controller.captions[controller.captions.length - 1 - idx];
+                                  final isMe = caption.isCallerSpeaking;
+                                  return Container(
+                                    margin: const EdgeInsets.only(bottom: 10),
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: isMe
+                                          ? AppColors.primary.withAlpha(25)
+                                          : AppColors.raisedSurface,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: isMe
+                                            ? AppColors.primary.withAlpha(75)
+                                            : AppColors.border,
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text(
+                                              isMe ? 'You Spoke' : 'Counterpart Spoke',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: isMe ? AppColors.primary : AppColors.translationActive,
+                                              ),
+                                            ),
+                                            if (!caption.isFinal)
+                                              const Text(
+                                                'transcribing...',
+                                                style: TextStyle(fontSize: 10, color: AppColors.textMuted, fontStyle: FontStyle.italic),
+                                              ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          caption.sourceText,
+                                          style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+                                        ),
+                                        if (caption.translatedText.isNotEmpty) ...[
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            caption.translatedText,
+                                            style: const TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w500,
+                                              color: AppColors.translationActive,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            )
+                          else
+                            Center(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 16),
+                                child: Text(
+                                  controller.isTranslated
+                                      ? 'AI translation active. Live spoken turns appear here via encrypted room data channel without server storage.'
+                                      : 'Call connected in pass-through mode. Tap "Start Translation" below to activate real-time speech translation.',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: AppColors.textMuted,
+                                    height: 1.45,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
                         ],
                       ),
                     ),
