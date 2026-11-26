@@ -71,9 +71,12 @@ class BidirectionalInterpreterWorker:
         self,
         *,
         app_endpoint: RoomEndpoint,
-        pstn_endpoint: RoomEndpoint,
+        pstn_endpoint: RoomEndpoint | None = None,
+        peer_endpoint: RoomEndpoint | None = None,
+        call_type: str = "regular_number",
         expected_app_identity: str,
         expected_pstn_identity: str | None = None,
+        expected_peer_identity: str | None = None,
         my_language: str = "ta-IN",
         other_language: str = "te-IN",
         stt_app: SaarasSttClient | None = None,
@@ -88,15 +91,25 @@ class BidirectionalInterpreterWorker:
         max_queue_items: int = 32,
         consent_confirmed: bool = False,
     ) -> None:
-        validate_isolated_room_pair(app_endpoint.room_name, pstn_endpoint.room_name)
-        if app_endpoint.worker_identity == pstn_endpoint.worker_identity:
-            raise ValueError("Worker identities across App and PSTN rooms must remain distinct")
+        other_endpoint = peer_endpoint or pstn_endpoint
+        if other_endpoint is None:
+            raise ValueError("Either pstn_endpoint or peer_endpoint must be provided")
+        if call_type not in ("internet", "regular_number"):
+            raise ValueError(f"Unsupported call_type '{call_type}'")
+
+        validate_isolated_room_pair(app_endpoint.room_name, other_endpoint.room_name)
+        if app_endpoint.worker_identity == other_endpoint.worker_identity:
+            raise ValueError("Worker identities across App and counterpart rooms must remain distinct")
         validate_language_pair(my_language, other_language)
 
         self.app_endpoint = app_endpoint
-        self.pstn_endpoint = pstn_endpoint
+        self.pstn_endpoint = other_endpoint
+        self.peer_endpoint = other_endpoint
+        self.call_type = call_type
         self.expected_app_identity = expected_app_identity
-        self.expected_pstn_identity = expected_pstn_identity
+        self.expected_pstn_identity = (
+            expected_peer_identity if expected_peer_identity is not None else expected_pstn_identity
+        )
         self.my_language = my_language
         self.other_language = other_language
 
@@ -288,7 +301,40 @@ class BidirectionalInterpreterWorker:
             return False
         if self.expected_pstn_identity is not None:
             return meta.participant_identity == self.expected_pstn_identity
+        if self.call_type == "internet":
+            return meta.participant_kind == "STANDARD"
         return meta.participant_kind == "SIP"
+
+    async def announce_pstn_consent_notice(self, *, notice_text: str | None = None) -> bool:
+        """
+        Synthesizes and plays the mandatory audible AI translation disclosure notice
+        into the PSTN room before entering TRANSLATED mode for regular-number calls.
+        """
+        if self.call_type != "regular_number":
+            self.consent_confirmed = True
+            return True
+        if self.tts_app is None:
+            return False
+
+        default_notices = {
+            "ta-IN": "இந்த அழைப்பில் AI குரல் மொழிபெயர்ப்பு இயக்கப்பட உள்ளது.",
+            "te-IN": "ఈ కాల్‌లో AI వాయిస్ అనువాదం ప్రారంభించబడుతుంది.",
+        }
+        phrase = notice_text or default_notices.get(
+            self.other_language,
+            "AI voice translation is about to start on this call.",
+        )
+        played_any = False
+        async for chunk in self.tts_app.stream_synthesis(
+            utterance_id="pstn-consent-notice",
+            text=phrase,
+            target_language=self.other_language,
+        ):
+            await self.pstn_endpoint.publish_audio_frame(chunk.frame)
+            played_any = True
+        if played_any:
+            self.consent_confirmed = True
+        return played_any
 
     async def _handle_app_room_frame(self, meta: TrackMetadata, frame: PcmFrame) -> None:
         await self._ingest_audio(meta=meta, frame=frame, from_app_room=True)

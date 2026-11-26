@@ -24,16 +24,23 @@ def get_pstn_room_name(session_id: uuid.UUID) -> str:
     return f"tb-call-{session_id}-pstn"
 
 
-def validate_isolated_room_pair(app_room_name: str, pstn_room_name: str) -> None:
-    """Enforces the critical two-room isolation invariant."""
+def get_peer_room_name(session_id: uuid.UUID) -> str:
+    return f"tb-call-{session_id}-peer"
+
+
+def validate_isolated_room_pair(app_room_name: str, other_room_name: str) -> None:
+    """Enforces two-room isolation across either (-app, -pstn) or (-app, -peer)."""
     if not app_room_name.startswith("tb-call-") or not app_room_name.endswith("-app"):
         raise ValueError(f"Invalid app room name '{app_room_name}'")
-    if not pstn_room_name.startswith("tb-call-") or not pstn_room_name.endswith("-pstn"):
-        raise ValueError(f"Invalid pstn room name '{pstn_room_name}'")
+    if not other_room_name.startswith("tb-call-") or not (
+        other_room_name.endswith("-pstn") or other_room_name.endswith("-peer")
+    ):
+        raise ValueError(f"Invalid counterpart room name '{other_room_name}' (expected -pstn or -peer)")
     app_prefix = app_room_name[: -len("-app")]
-    pstn_prefix = pstn_room_name[: -len("-pstn")]
-    if app_prefix != pstn_prefix or app_room_name == pstn_room_name:
-        raise ValueError("App room and PSTN room must belong to the same session and remain distinct")
+    other_suffix = "-pstn" if other_room_name.endswith("-pstn") else "-peer"
+    other_prefix = other_room_name[: -len(other_suffix)]
+    if app_prefix != other_prefix or app_room_name == other_room_name:
+        raise ValueError("App room and counterpart room must belong to the same session and remain distinct")
 
 
 def mint_worker_room_token(
@@ -45,7 +52,7 @@ def mint_worker_room_token(
     ttl_seconds: int = 900,
 ) -> str:
     """Mints a short-lived least-privilege token for ONE isolated room."""
-    if not room_name.startswith("tb-call-") or not (room_name.endswith("-app") or room_name.endswith("-pstn")):
+    if not room_name.startswith("tb-call-") or not room_name.endswith(("-app", "-pstn", "-peer")):
         raise ValueError(f"Security violation: Worker cannot join non-canonical room '{room_name}'")
 
     grants = api.VideoGrants(
@@ -53,7 +60,7 @@ def mint_worker_room_token(
         room=room_name,
         can_publish=True,
         can_subscribe=True,
-        can_publish_data=room_name.endswith("-app"),
+        can_publish_data=room_name.endswith(("-app", "-peer")),
     )
     return (
         api.AccessToken(api_key, api_secret)

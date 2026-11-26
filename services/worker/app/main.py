@@ -15,6 +15,7 @@ from app.bulbul_tts import SarvamBulbulTtsClient
 from app.config import (
     WorkerSettings,
     get_app_room_name,
+    get_peer_room_name,
     get_pstn_room_name,
     mint_worker_room_token,
 )
@@ -30,7 +31,9 @@ async def run_worker(
     *,
     session_id: uuid.UUID,
     device_id: uuid.UUID,
-    sip_identity: str | None,
+    call_type: str = "regular_number",
+    sip_identity: str | None = None,
+    peer_identity: str | None = None,
     my_language: str,
     other_language: str,
     mode: BridgeMode,
@@ -42,9 +45,11 @@ async def run_worker(
 
     assert settings.livekit_url and settings.livekit_api_key and settings.livekit_api_secret
     app_room = get_app_room_name(session_id)
-    pstn_room = get_pstn_room_name(session_id)
+    counterpart_room = get_peer_room_name(session_id) if call_type == "internet" else get_pstn_room_name(session_id)
     app_worker_id = f"worker-app-{session_id.hex[:8]}"
-    pstn_worker_id = f"worker-pstn-{session_id.hex[:8]}"
+    counterpart_worker_id = (
+        f"worker-peer-{session_id.hex[:8]}" if call_type == "internet" else f"worker-pstn-{session_id.hex[:8]}"
+    )
 
     app_token = mint_worker_room_token(
         api_key=settings.livekit_api_key,
@@ -52,11 +57,11 @@ async def run_worker(
         room_name=app_room,
         worker_identity=app_worker_id,
     )
-    pstn_token = mint_worker_room_token(
+    counterpart_token = mint_worker_room_token(
         api_key=settings.livekit_api_key,
         api_secret=settings.livekit_api_secret,
-        room_name=pstn_room,
-        worker_identity=pstn_worker_id,
+        room_name=counterpart_room,
+        worker_identity=counterpart_worker_id,
     )
 
     stt_app = None
@@ -92,14 +97,15 @@ async def run_worker(
         ),
         pstn_endpoint=LiveKitRoomEndpoint(
             server_url=settings.livekit_url,
-            token=pstn_token,
-            room_name=pstn_room,
-            worker_identity=pstn_worker_id,
+            token=counterpart_token,
+            room_name=counterpart_room,
+            worker_identity=counterpart_worker_id,
             sample_rate=settings.sample_rate,
             num_channels=settings.num_channels,
         ),
+        call_type=call_type,
         expected_app_identity=str(device_id),
-        expected_pstn_identity=sip_identity,
+        expected_pstn_identity=peer_identity if call_type == "internet" else sip_identity,
         my_language=my_language,
         other_language=other_language,
         stt_app=stt_app,
@@ -121,7 +127,12 @@ async def run_worker(
             pass
 
     await worker.start(initial_mode=mode, consent_confirmed=consent_confirmed)
-    logger.info("Interpreter worker started session=%s state=%s", session_id, worker.state.value)
+    logger.info(
+        "Interpreter worker started session=%s call_type=%s state=%s",
+        session_id,
+        call_type,
+        worker.state.value,
+    )
     await stop_event.wait()
     await worker.stop()
 
@@ -130,7 +141,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run TalkBridge isolated two-room interpreter worker")
     parser.add_argument("--session-id", required=True, type=uuid.UUID)
     parser.add_argument("--device-id", required=True, type=uuid.UUID)
+    parser.add_argument("--call-type", default="regular_number", choices=["internet", "regular_number"])
     parser.add_argument("--sip-identity", default=None)
+    parser.add_argument("--peer-identity", default=None)
     parser.add_argument("--my-language", default="ta-IN", choices=["ta-IN", "te-IN"])
     parser.add_argument("--other-language", default="te-IN", choices=["ta-IN", "te-IN"])
     parser.add_argument("--mode", default="passthrough", choices=["passthrough", "translated"])
@@ -142,7 +155,9 @@ def main() -> None:
         run_worker(
             session_id=args.session_id,
             device_id=args.device_id,
+            call_type=args.call_type,
             sip_identity=args.sip_identity,
+            peer_identity=args.peer_identity,
             my_language=args.my_language,
             other_language=args.other_language,
             mode=BridgeMode(args.mode),

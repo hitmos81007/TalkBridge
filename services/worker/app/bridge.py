@@ -105,6 +105,8 @@ class LiveKitRoomEndpoint(RoomEndpoint):
         self._num_channels = num_channels
         self._room = rtc.Room()
         self._audio_source: rtc.AudioSource | None = None
+        self._local_track: rtc.LocalAudioTrack | None = None
+        self._published_track_sid: str | None = None
         self._stream_tasks: set[asyncio.Task[None]] = set()
         self._connected = False
 
@@ -156,8 +158,10 @@ class LiveKitRoomEndpoint(RoomEndpoint):
 
         await self._room.connect(self._server_url, self._token)
         local_track = rtc.LocalAudioTrack.create_audio_track("tb-bridge-audio", self._audio_source)
+        self._local_track = local_track
         opts = rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE)
-        await self._room.local_participant.publish_track(local_track, opts)
+        publication = await self._room.local_participant.publish_track(local_track, opts)
+        self._published_track_sid = getattr(publication, "sid", None)
         self._connected = True
 
     async def _consume_audio_track(
@@ -208,11 +212,22 @@ class LiveKitRoomEndpoint(RoomEndpoint):
             with contextlib.suppress(asyncio.CancelledError):
                 await task
         self._stream_tasks.clear()
+
+        # Unpublish local track and disconnect room BEFORE closing AudioSource
+        # so livekit_ffi handles are released in strict reverse ownership order.
+        if self._published_track_sid:
+            with contextlib.suppress(Exception):
+                await self._room.local_participant.unpublish_track(self._published_track_sid)
+            self._published_track_sid = None
+        self._local_track = None
+
+        with contextlib.suppress(Exception):
+            await self._room.disconnect()
+
         if self._audio_source is not None:
             with contextlib.suppress(Exception):
                 await self._audio_source.aclose()
             self._audio_source = None
-        await self._room.disconnect()
 
 
 @dataclass
