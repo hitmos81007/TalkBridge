@@ -256,9 +256,18 @@ def test_mode_change_requires_active_call_and_consent_notice(control_plane_clien
     )
     assert m2.status_code == 400
 
+    # Worker not ready -> must fail closed (503) and stay in passthrough
+    m_not_ready = client.post(
+        f"/v1/calls/{sess_id}/mode",
+        json={"mode": "translated", "consent_notice_played": True, "worker_ready": False},
+        headers=headers,
+    )
+    assert m_not_ready.status_code == 503
+    assert sess.mode == "passthrough"
+
     m3 = client.post(
         f"/v1/calls/{sess_id}/mode",
-        json={"mode": "translated", "consent_notice_played": True},
+        json={"mode": "translated", "consent_notice_played": True, "worker_ready": True},
         headers=headers,
     )
     assert m3.status_code == 200

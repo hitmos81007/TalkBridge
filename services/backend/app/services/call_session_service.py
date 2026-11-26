@@ -432,6 +432,11 @@ def change_call_mode(
         )
     now = datetime.now(UTC)
     if req.mode == "translated":
+        if not req.worker_ready:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Interpreter worker is not ready for translated mode; failing closed",
+            )
         if not req.consent_notice_played and session.consent_notice_at is None:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

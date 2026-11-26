@@ -136,6 +136,10 @@ class CallModeUpdateRequest(BaseModel):
         default=False,
         description="Must be True before entering translated mode",
     )
+    worker_ready: bool = Field(
+        default=True,
+        description="Authoritative readiness confirmation from the isolated interpreter worker",
+    )
 
 
 class CallEndRequest(BaseModel):

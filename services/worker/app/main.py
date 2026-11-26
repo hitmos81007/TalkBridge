@@ -1,5 +1,5 @@
 """
-CLI entrypoint for launching the isolated two-room passthrough bridge worker for a CallSession.
+CLI entrypoint for launching the isolated two-room TalkBridge interpreter worker for a CallSession.
 """
 
 from __future__ import annotations
@@ -10,24 +10,31 @@ import logging
 import signal
 import uuid
 
-from app.bridge import BridgeMode, LiveKitRoomEndpoint, TwoRoomPassthroughBridge
+from app.bridge import BridgeMode, LiveKitRoomEndpoint
+from app.bulbul_tts import SarvamBulbulTtsClient
 from app.config import (
     WorkerSettings,
     get_app_room_name,
     get_pstn_room_name,
     mint_worker_room_token,
 )
+from app.interpreter_worker import BidirectionalInterpreterWorker, default_bulbul_config
+from app.mayura_translate import SarvamMayuraTranslationClient
+from app.saaras_stt import SaarasSttConfig, SarvamSaarasSttClient
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("talkbridge.worker")
 
 
-async def run_bridge(
+async def run_worker(
     *,
     session_id: uuid.UUID,
     device_id: uuid.UUID,
     sip_identity: str | None,
+    my_language: str,
+    other_language: str,
     mode: BridgeMode,
+    consent_confirmed: bool,
     settings: WorkerSettings,
 ) -> None:
     if not settings.is_livekit_configured:
@@ -52,7 +59,29 @@ async def run_bridge(
         worker_identity=pstn_worker_id,
     )
 
-    bridge = TwoRoomPassthroughBridge(
+    stt_app = None
+    stt_pstn = None
+    translator = None
+    tts_app = None
+    tts_pstn = None
+
+    if settings.sarvam_api_key:
+        stt_app = SarvamSaarasSttClient(
+            api_key=settings.sarvam_api_key,
+            direction="app_to_pstn",
+            config=SaarasSttConfig(language_code=my_language),
+        )
+        stt_pstn = SarvamSaarasSttClient(
+            api_key=settings.sarvam_api_key,
+            direction="pstn_to_app",
+            config=SaarasSttConfig(language_code=other_language),
+        )
+        translator = SarvamMayuraTranslationClient(api_key=settings.sarvam_api_key)
+        tts_cfg = default_bulbul_config()
+        tts_app = SarvamBulbulTtsClient(api_key=settings.sarvam_api_key, config=tts_cfg)
+        tts_pstn = SarvamBulbulTtsClient(api_key=settings.sarvam_api_key, config=tts_cfg)
+
+    worker = BidirectionalInterpreterWorker(
         app_endpoint=LiveKitRoomEndpoint(
             server_url=settings.livekit_url,
             token=app_token,
@@ -71,10 +100,16 @@ async def run_bridge(
         ),
         expected_app_identity=str(device_id),
         expected_pstn_identity=sip_identity,
+        my_language=my_language,
+        other_language=other_language,
+        stt_app=stt_app,
+        stt_pstn=stt_pstn,
+        translator=translator,
+        tts_app=tts_app,
+        tts_pstn=tts_pstn,
         sample_rate=settings.sample_rate,
         frame_duration_ms=settings.frame_duration_ms,
-        max_queue_frames=settings.max_queue_frames,
-        translator_available=False,
+        consent_confirmed=consent_confirmed,
     )
 
     stop_event = asyncio.Event()
@@ -85,27 +120,33 @@ async def run_bridge(
         except NotImplementedError:
             pass
 
-    await bridge.start(initial_mode=mode)
-    logger.info("Two-room passthrough bridge started for session=%s mode=%s", session_id, mode.value)
+    await worker.start(initial_mode=mode, consent_confirmed=consent_confirmed)
+    logger.info("Interpreter worker started session=%s state=%s", session_id, worker.state.value)
     await stop_event.wait()
-    await bridge.stop()
+    await worker.stop()
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run TalkBridge isolated two-room audio bridge")
+    parser = argparse.ArgumentParser(description="Run TalkBridge isolated two-room interpreter worker")
     parser.add_argument("--session-id", required=True, type=uuid.UUID)
     parser.add_argument("--device-id", required=True, type=uuid.UUID)
     parser.add_argument("--sip-identity", default=None)
+    parser.add_argument("--my-language", default="ta-IN", choices=["ta-IN", "te-IN"])
+    parser.add_argument("--other-language", default="te-IN", choices=["ta-IN", "te-IN"])
     parser.add_argument("--mode", default="passthrough", choices=["passthrough", "translated"])
+    parser.add_argument("--consent-confirmed", action="store_true")
     args = parser.parse_args()
 
     settings = WorkerSettings.from_env()
     asyncio.run(
-        run_bridge(
+        run_worker(
             session_id=args.session_id,
             device_id=args.device_id,
             sip_identity=args.sip_identity,
+            my_language=args.my_language,
+            other_language=args.other_language,
             mode=BridgeMode(args.mode),
+            consent_confirmed=args.consent_confirmed,
             settings=settings,
         )
     )

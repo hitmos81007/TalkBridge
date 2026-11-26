@@ -72,6 +72,7 @@ class WorkerSettings:
     livekit_url: str | None = None
     livekit_api_key: str | None = None
     livekit_api_secret: str | None = None
+    sarvam_api_key: str | None = None
     sample_rate: int = 48000
     num_channels: int = 1
     frame_duration_ms: int = 20
@@ -83,17 +84,23 @@ class WorkerSettings:
             livekit_url=os.environ.get("LIVEKIT_URL") or None,
             livekit_api_key=os.environ.get("LIVEKIT_API_KEY") or None,
             livekit_api_secret=os.environ.get("LIVEKIT_API_SECRET") or None,
+            sarvam_api_key=os.environ.get("SARVAM_API_KEY") or None,
         )
 
     @property
     def is_livekit_configured(self) -> bool:
         return bool(self.livekit_url and self.livekit_api_key and self.livekit_api_secret)
 
+    @property
+    def is_sarvam_configured(self) -> bool:
+        return bool(self.sarvam_api_key)
+
     def safe_summary(self) -> dict[str, object]:
         return {
             "livekit_url_configured": bool(self.livekit_url),
             "livekit_api_key_configured": bool(self.livekit_api_key),
             "livekit_api_secret_configured": bool(self.livekit_api_secret),
+            "sarvam_api_key_configured": bool(self.sarvam_api_key),
             "sample_rate": self.sample_rate,
             "num_channels": self.num_channels,
             "frame_duration_ms": self.frame_duration_ms,
