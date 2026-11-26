@@ -682,3 +682,44 @@ This document tracks all implementation steps, test executions, commands, and op
 - **Physical Android & Real PSTN Call:** `flutter devices` shows no attached Android device (`PENDING`); real PSTN calls `BLOCKED BY PROVIDER` pending Exotel Dynamic SIP v2 enablement & KYC/trunk provisioning.
 
 ---
+
+
+## Task 5.1 (Sprint 5 Checkpoints 1–7): Real-Time Sarvam Interpretation Engine + LiveKit Worker Integration (Hours 37–66 Core AI Pipeline)
+
+- **Date:** 2026-11-26
+- **Status:** PARTIAL / PASS FOR AI & CLOUD MEDIA (LiveKit two-room passthrough & `TRANSLATED` Cloud smoke test PASS; Saaras v4 STT + Mayura v1 + Bulbul v4 Flash live API verification using synthetic voice samples PASS; Human mic/PSTN phone conversation remains PENDING Exotel SIP entitlement & physical Android device)
+- **Phase:** Phase 5 & Phase 6 - Isolated Worker & Real-Time AI Pipeline
+- **Commits:**
+  - `e33427c` (`fix(worker): validate LiveKit media bridging and room isolation`)
+  - `e776276` (`feat(ai): implement Saaras realtime speech recognition`)
+  - `233142e` (`feat(ai): add bidirectional Tamil Telugu translation`)
+  - `81ed223` (`feat(ai): implement Bulbul streaming voice synthesis`)
+  - `f0403dd` (`feat(worker): integrate complete bidirectional Sarvam interpretation worker`)
+
+### Changes Made:
+1. **Checkpoint 1 — LiveKit Worker Integration Validation (`services/worker/app/bridge.py`):**
+   - Verified `LiveKitRoomEndpoint` against two real LiveKit Cloud rooms (`tb-call-{id}-app` & `tb-call-{id}-pstn`) with synthetic 48 kHz tones (`app->pstn: 42`, `pstn->app: 39`, `rejected: 0`, `pstn_from_worker_only: True`).
+   - Hardened task-set tracking (`_stream_tasks: set`) and `AudioSource.aclose()` cleanup on disconnect.
+2. **Checkpoint 2 — Saaras v4 Real-Time STT (`services/worker/app/saaras_stt.py`):**
+   - Implemented `SarvamSaarasSttClient` (`wss://api.sarvam.ai/speech-to-text-realtime/ws`, `model=saaras:v4`, `encoding=linear16`, `sample_rate=16000`, `turn_detection=vad`).
+   - Implemented 48 kHz→16 kHz PCM conversion, `session.begin` handshake gating, `transcript.partial` vs `transcript.final` separation, utterance deduplication, keepalive pings, bounded retries, and `FakeSaarasSttClient`.
+3. **Checkpoint 3 — Mayura v1 Bidirectional Translation (`services/worker/app/mayura_translate.py`):**
+   - Implemented `SarvamMayuraTranslationClient` (`https://api.sarvam.ai/translate`, `model=mayura:v1`, `mode=modern-colloquial`) for direct `ta-IN -> te-IN` and `te-IN -> ta-IN` pairs.
+   - Enforced pair validation (no same-language or English pivot fallback), length bounds (`1000` chars), utterance ID deduplication, per-direction ordering locks, 429/5xx retries, and `FakeTranslationClient`.
+4. **Checkpoint 4 — Bulbul v4 Flash Streaming TTS (`services/worker/app/bulbul_tts.py`):**
+   - Implemented `SarvamBulbulTtsClient` (`wss://api.sarvam.ai/text-to-speech/ws?model=bulbul:v4-flash&send_completion_event=true`, `output_audio_codec=linear16`, `speech_sample_rate=22050`, resampled to 48 kHz 20 ms `PcmFrame`s).
+   - Validated live Tamil/Telugu speaker personas (`gokul_ta_narration`, `kavitha_te_conversation`), handled `event.event_type == "final"` server completion, even-byte int16 sample alignment, cancellation, and `FakeBulbulTtsClient`.
+5. **Checkpoints 5 & 6 — Bidirectional Interpreter Worker & Privacy-Preserving Metrics (`services/worker/app/interpreter_worker.py`, `metrics.py`, `main.py`, Backend `call_session_service.py`):**
+   - Built `BidirectionalInterpreterWorker` executing concurrent Direction A & Direction B pipelines with explicit `WorkerState`, per-direction sequential utterance loops, mode generation cancellation, fail-closed `TRANSLATED` enforcement (zero raw voice leakage), ephemeral caption emission, and `PipelineMetricsTracker` (p50/p90 latency without transcript/audio logging).
+   - Updated backend `CallModeUpdateRequest` / `change_call_mode` to enforce `worker_ready=True` (HTTP `503` fail-closed when worker unready).
+
+### Verification & Measured Live Results:
+- **Worker:** `ruff check .` (0 issues), `ruff format --check .` (16 files clean), `pytest -v` (**25/25 passed** in 2.53s).
+- **Backend:** `ruff check .` (0 issues), `ruff format --check .` (48 files clean), `pytest -m "not integration"` (**74/74 passed** in 126.15s), `pytest -m integration` (**6/6 passed** in 12.44s).
+- **Live Sarvam Pipeline Smoke (`scripts/test_sprint5_live_sarvam.py`, synthetic voice input):**
+  - `ta-IN -> te-IN`: STT final `64.6 ms` | Mayura `1584.6 ms` | Bulbul TTFC `576.3 ms` (`94` output frames).
+  - `te-IN -> ta-IN`: STT final `47.9 ms` | Mayura `1292.2 ms` | Bulbul TTS TTFC `564.9 ms` (`54` output frames).
+- **Live LiveKit Cloud Two-Room `TRANSLATED` Smoke:** `worker_state=ready_translated`, `pstn_frames_received=5`, `forwarded_passthrough_frames=0`, `stt_final_p50=58.17 ms`, `translation_p50=1399.58 ms`, `tts_ttfc_p50=583.73 ms`, `playback_start_p50=1983.68 ms`, **`end_to_end_p50=2041.85 ms`**.
+- **Mobile:** `flutter test --no-pub` (**123/123 passed** in 23s); no mobile source files modified.
+
+---
