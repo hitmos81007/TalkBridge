@@ -37,6 +37,7 @@ from app.services.internet_call_service import (
     decline_or_cancel_invitation,
     end_internet_call,
     list_pending_invitations,
+    reconcile_internet_call_state,
     resolve_role_scoped_internet_token,
     submit_internet_consent,
     update_worker_runtime_status,
@@ -161,22 +162,22 @@ async def cancel_invitation(
 @router.get(
     "/{call_id}",
     response_model=CallSessionResponse,
-    summary="Get Internet Call Status",
+    summary="Get and Reconcile Internet Call Status",
 )
-def get_internet_call(
+async def get_internet_call(
     call_id: uuid.UUID,
     current_device: AppDevice = Depends(get_current_device),
     db: Session | None = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    sip_gateway: LiveKitSipGateway = Depends(get_sip_gateway),
 ) -> CallSessionResponse:
-    session = load_owned_session(
-        session_id=call_id,
-        device=current_device,
+    return await reconcile_internet_call_state(
+        call_id=call_id,
+        current_device=current_device,
         db=db,
         settings=settings,
-        allow_peer=True,
+        sip_gateway=sip_gateway,
     )
-    return CallSessionResponse.model_validate(session)
 
 
 @router.post(
@@ -203,19 +204,21 @@ def get_internet_call_token(
 @router.post(
     "/{call_id}/connected",
     response_model=CallSessionResponse,
-    summary="Confirm WebRTC Connection for Caller or Peer",
+    summary="Reconcile WebRTC Connection Against LiveKit Room State",
 )
-def confirm_webrtc_connected(
+async def confirm_webrtc_connected(
     call_id: uuid.UUID,
     current_device: AppDevice = Depends(get_current_device),
     db: Session | None = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    sip_gateway: LiveKitSipGateway = Depends(get_sip_gateway),
 ) -> CallSessionResponse:
-    return confirm_internet_webrtc_connected(
+    return await confirm_internet_webrtc_connected(
         call_id=call_id,
         current_device=current_device,
         db=db,
         settings=settings,
+        sip_gateway=sip_gateway,
     )
 
 

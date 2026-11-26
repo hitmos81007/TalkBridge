@@ -12,7 +12,12 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.schemas.webhook import WebhookAckResponse
-from app.services.webhook_service import process_exotel_webhook, process_livekit_webhook
+from app.services.webhook_service import (
+    process_exotel_webhook,
+    process_livekit_webhook,
+    stop_worker_if_terminal,
+)
+from app.services.worker_manager import WorkerCoordinator, get_worker_coordinator
 
 router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
 
@@ -29,15 +34,19 @@ async def receive_livekit_webhook(
     authorization: str | None = Header(default=None),
     db: Session | None = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    worker_coordinator: WorkerCoordinator = Depends(get_worker_coordinator),
 ) -> WebhookAckResponse:
     raw_bytes = await request.body()
     raw_body = raw_bytes.decode("utf-8")
-    return process_livekit_webhook(
+    ack = process_livekit_webhook(
         raw_body=raw_body,
         authorization=authorization,
         db=db,
         settings=settings,
     )
+    if ack.status == "processed":
+        await stop_worker_if_terminal(db, ack.call_id, worker_coordinator=worker_coordinator)
+    return ack
 
 
 @router.post(

@@ -610,16 +610,72 @@ async def decline_or_cancel_invitation(
     )
 
 
-def confirm_internet_webrtc_connected(
+async def reconcile_internet_call_state(
     *,
     call_id: uuid.UUID,
     current_device: AppDevice,
     db: Session | None,
     settings: Settings,
+    sip_gateway: LiveKitSipGateway,
 ) -> CallSessionResponse:
     """
-    Records explicit caller or recipient LiveKit WebRTC connection.
-    Only activates the Internet Call once invitation is accepted AND both sides connected.
+    Reconciles server-observed LiveKit room participant presence for caller (-app) and peer (-peer).
+    Updates connection timestamps ONLY when matching participant identity is verified on LiveKit.
+    """
+    session = load_owned_session(
+        session_id=call_id,
+        device=current_device,
+        db=db,
+        settings=settings,
+        allow_peer=True,
+    )
+    if session.call_type != "internet" or session.status in TERMINAL_CALL_STATUSES:
+        return CallSessionResponse.model_validate(session)
+
+    now = datetime.now(UTC)
+    app_parts = await sip_gateway.list_room_participants(session.app_room_name)
+    peer_parts = await sip_gateway.list_room_participants(session.peer_room_name) if session.peer_room_name else []
+
+    caller_present = any(p.identity == str(session.device_id) for p in app_parts)
+    peer_present = session.peer_device_id is not None and any(
+        p.identity == str(session.peer_device_id) for p in peer_parts
+    )
+
+    changed = False
+    if caller_present and session.caller_webrtc_connected_at is None:
+        session.caller_webrtc_connected_at = now
+        changed = True
+    if peer_present and session.peer_webrtc_connected_at is None:
+        session.peer_webrtc_connected_at = now
+        changed = True
+
+    if (
+        session.status == "connecting"
+        and session.caller_webrtc_connected_at is not None
+        and session.peer_webrtc_connected_at is not None
+    ):
+        apply_status_transition(session, "active", now=now)
+        _record_event(db, session.id, "internet_call_reconciled_active", {})
+        changed = True
+
+    if changed and db is not None:
+        db.commit()
+        db.refresh(session)
+    return CallSessionResponse.model_validate(session)
+
+
+async def confirm_internet_webrtc_connected(
+    *,
+    call_id: uuid.UUID,
+    current_device: AppDevice,
+    db: Session | None,
+    settings: Settings,
+    sip_gateway: LiveKitSipGateway,
+) -> CallSessionResponse:
+    """
+    Verifies caller or recipient presence via server-side LiveKit room participants (or verified webhook)
+    before recording WebRTC connection. Client assertions alone are REJECTED (409 Conflict).
+    Only activates the Internet Call once invitation is accepted AND both sides are verified connected.
     """
     session = load_owned_session(
         session_id=call_id,
@@ -638,12 +694,36 @@ def confirm_internet_webrtc_connected(
 
     now = datetime.now(UTC)
     role = "caller" if str(current_device.id) == str(session.device_id) else "peer"
-    if role == "caller":
-        if session.caller_webrtc_connected_at is None:
+    target_room = session.app_room_name if role == "caller" else session.peer_room_name
+    already_verified_via_webhook = (
+        session.caller_webrtc_connected_at is not None
+        if role == "caller"
+        else session.peer_webrtc_connected_at is not None
+    )
+
+    if not already_verified_via_webhook:
+        participants = await sip_gateway.list_room_participants(target_room or "")
+        is_present_on_server = any(p.identity == str(current_device.id) for p in participants)
+        if not is_present_on_server:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"LiveKit server does not show participant '{current_device.id}' connected in canonical room '{target_room}'",
+            )
+        if role == "caller":
             session.caller_webrtc_connected_at = now
-    else:
-        if session.peer_webrtc_connected_at is None:
+        else:
             session.peer_webrtc_connected_at = now
+
+    # Also reconcile counterpart server presence if available
+    other_room = session.peer_room_name if role == "caller" else session.app_room_name
+    other_id = session.peer_device_id if role == "caller" else session.device_id
+    if other_room and other_id is not None:
+        other_parts = await sip_gateway.list_room_participants(other_room)
+        if any(p.identity == str(other_id) for p in other_parts):
+            if role == "caller" and session.peer_webrtc_connected_at is None:
+                session.peer_webrtc_connected_at = now
+            elif role == "peer" and session.caller_webrtc_connected_at is None:
+                session.caller_webrtc_connected_at = now
 
     if (
         session.status == "connecting"
@@ -656,7 +736,7 @@ def confirm_internet_webrtc_connected(
         db,
         session.id,
         "internet_webrtc_connected",
-        {"role": role, "status": session.status},
+        {"role": role, "status": session.status, "livekit_verified": True},
     )
     if db is not None:
         db.commit()

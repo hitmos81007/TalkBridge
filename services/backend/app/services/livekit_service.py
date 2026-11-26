@@ -170,6 +170,15 @@ class LiveKitSipDiagnostics:
     error: str | None = None
 
 
+@dataclass(frozen=True)
+class RoomParticipantInfo:
+    """Server-verified participant snapshot in one isolated LiveKit room."""
+
+    identity: str
+    kind: str
+    state: str
+
+
 class LiveKitSipError(Exception):
     """Error raised during LiveKit SIP/Room operations."""
 
@@ -200,6 +209,10 @@ class LiveKitSipGateway(ABC):
         max_call_duration_seconds: int = 600,
     ) -> SipParticipantResult:
         """Creates an outbound SIP participant strictly inside tb-call-{session_id}-pstn."""
+
+    @abstractmethod
+    async def list_room_participants(self, room_name: str) -> list[RoomParticipantInfo]:
+        """Returns active server-observed participants in a single isolated room."""
 
     @abstractmethod
     async def disconnect_call_rooms(
@@ -293,6 +306,26 @@ class LiveKitCloudSipGateway(LiveKitSipGateway):
         finally:
             await lk.aclose()
 
+    async def list_room_participants(self, room_name: str) -> list[RoomParticipantInfo]:
+        if not (self.settings.LIVEKIT_URL and self.settings.LIVEKIT_API_KEY and self.settings.LIVEKIT_API_SECRET):
+            return []
+
+        lk = self._create_client()
+        try:
+            res = await lk.room.list_participants(room_proto.ListParticipantsRequest(room=room_name))
+            return [
+                RoomParticipantInfo(
+                    identity=p.identity,
+                    kind=str(p.kind),
+                    state=str(p.state),
+                )
+                for p in (res.participants or [])
+            ]
+        except Exception:
+            return []
+        finally:
+            await lk.aclose()
+
     async def disconnect_call_rooms(
         self,
         *,
@@ -342,6 +375,26 @@ class FakeLiveKitSipGateway(LiveKitSipGateway):
         self.fail_origination = fail_origination
         self.originated_calls: list[dict[str, Any]] = []
         self.disconnected_rooms: list[tuple[str, str, str | None]] = []
+        self.room_participants: dict[str, list[RoomParticipantInfo]] = {}
+
+    def add_room_participant(
+        self,
+        room_name: str,
+        identity: str,
+        *,
+        kind: str = "STANDARD",
+        state: str = "ACTIVE",
+    ) -> None:
+        existing = [p for p in self.room_participants.get(room_name, []) if p.identity != identity]
+        existing.append(RoomParticipantInfo(identity=identity, kind=kind, state=state))
+        self.room_participants[room_name] = existing
+
+    def remove_room_participant(self, room_name: str, identity: str) -> None:
+        if room_name in self.room_participants:
+            self.room_participants[room_name] = [p for p in self.room_participants[room_name] if p.identity != identity]
+
+    async def list_room_participants(self, room_name: str) -> list[RoomParticipantInfo]:
+        return list(self.room_participants.get(room_name, []))
 
     async def inspect_sip_setup(self) -> LiveKitSipDiagnostics:
         return LiveKitSipDiagnostics(

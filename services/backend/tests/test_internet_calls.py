@@ -166,7 +166,18 @@ def test_internet_call_full_lifecycle_role_tokens_dual_consent_and_cleanup(inter
     assert client.post(f"/v1/internet-calls/{call_id}/token", headers=i_headers).status_code == 403
     assert client.get(f"/v1/internet-calls/{call_id}", headers=i_headers).status_code == 403
 
-    # 7. WebRTC connection confirmation: single side connecting leaves status 'connecting'; both sides -> 'active'
+    # 7. Trusted LiveKit connection state: false /connected WITHOUT joining LiveKit is REJECTED (409)!
+    assert client.post(f"/v1/internet-calls/{call_id}/connected", headers=c_headers).status_code == 409
+
+    # Register caller in -app room on LiveKit server -> /connected succeeds for caller, remains 'connecting'
+    app_room = f"tb-call-{call_id}-app"
+    peer_room = f"tb-call-{call_id}-peer"
+    fake_sip.add_room_participant(app_room, caller["id"])
+
+    # 3rd-party or peer attempting /connected while NOT in -peer room is REJECTED (409)
+    fake_sip.add_room_participant(peer_room, intruder["id"])
+    assert client.post(f"/v1/internet-calls/{call_id}/connected", headers=p_headers).status_code == 409
+
     c_conn = client.post(f"/v1/internet-calls/{call_id}/connected", headers=c_headers)
     assert c_conn.status_code == 200
     assert c_conn.json()["status"] == "connecting"
@@ -177,6 +188,8 @@ def test_internet_call_full_lifecycle_role_tokens_dual_consent_and_cleanup(inter
         == 409
     )
 
+    # Peer joins -peer room -> /connected verifies LiveKit presence and activates call!
+    fake_sip.add_room_participant(peer_room, peer["id"])
     p_conn = client.post(f"/v1/internet-calls/{call_id}/connected", headers=p_headers)
     assert p_conn.status_code == 200
     assert p_conn.json()["status"] == "active"
@@ -219,7 +232,7 @@ def test_internet_call_full_lifecycle_role_tokens_dual_consent_and_cleanup(inter
 
 
 def test_internet_call_worker_not_ready_fails_closed_and_worker_secret_enforced(internet_call_client):
-    client, _, fake_worker, _, settings = internet_call_client
+    client, fake_sip, fake_worker, _, settings = internet_call_client
     fake_worker.auto_ready = False  # Starts in 'starting' instead of 'ready'
 
     caller = _register(client, "CallerA")
@@ -236,6 +249,8 @@ def test_internet_call_worker_not_ready_fails_closed_and_worker_secret_enforced(
     call_id = inv_res["session"]["id"]
 
     client.post(f"/v1/internet-calls/invitations/{inv_id}/accept", headers=p_headers)
+    fake_sip.add_room_participant(f"tb-call-{call_id}-app", caller["id"])
+    fake_sip.add_room_participant(f"tb-call-{call_id}-peer", peer["id"])
     client.post(f"/v1/internet-calls/{call_id}/connected", headers=c_headers)
     client.post(f"/v1/internet-calls/{call_id}/connected", headers=p_headers)
     client.post(f"/v1/internet-calls/{call_id}/consent", json={"consented": True}, headers=c_headers)

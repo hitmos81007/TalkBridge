@@ -68,7 +68,9 @@ def _find_session_by_room_or_provider_id(
         if room_name:
             sess = db.scalars(
                 select(CallSession).where(
-                    (CallSession.pstn_room_name == room_name) | (CallSession.app_room_name == room_name)
+                    (CallSession.pstn_room_name == room_name)
+                    | (CallSession.app_room_name == room_name)
+                    | (CallSession.peer_room_name == room_name)
                 )
             ).first()
             if sess is not None:
@@ -78,7 +80,9 @@ def _find_session_by_room_or_provider_id(
         for sess in _dev_sessions.values():
             if provider_call_id and sess.provider_call_id == provider_call_id:
                 return sess
-            if room_name and (sess.pstn_room_name == room_name or sess.app_room_name == room_name):
+            if room_name and (
+                sess.pstn_room_name == room_name or sess.app_room_name == room_name or sess.peer_room_name == room_name
+            ):
                 return sess
     return None
 
@@ -221,6 +225,7 @@ def process_livekit_webhook(
 
     participant = getattr(event, "participant", None)
     participant_kind = getattr(participant, "kind", None) if participant else None
+    participant_identity = getattr(participant, "identity", None) if participant else None
     attributes = dict(getattr(participant, "attributes", {}) or {}) if participant else {}
     sip_call_status = attributes.get("sip.callStatus")
     sip_call_id = attributes.get("sip.callID") or attributes.get("sip.callId")
@@ -285,11 +290,52 @@ def process_livekit_webhook(
 
     target_status: str | None = None
     end_reason: str | None = None
+    now = datetime.now(UTC)
     is_sip = participant_kind == lk_models.ParticipantInfo.Kind.SIP or (
         room_name is not None and room_name.endswith("-pstn") and sip_call_status is not None
     )
 
-    if is_sip and sip_call_status:
+    if session.call_type == "internet":
+        # Strictly verify canonical room and expected caller/peer identities; ignore 3rd parties & never use SIP events
+        if event_name == "participant_joined":
+            if room_name == session.app_room_name and participant_identity == str(session.device_id):
+                if session.caller_webrtc_connected_at is None:
+                    session.caller_webrtc_connected_at = now
+            elif (
+                session.peer_room_name is not None
+                and room_name == session.peer_room_name
+                and session.peer_device_id is not None
+                and participant_identity == str(session.peer_device_id)
+            ):
+                if session.peer_webrtc_connected_at is None:
+                    session.peer_webrtc_connected_at = now
+            else:
+                sanitized_meta["ignored_unexpected_participant"] = True
+
+            if (
+                session.status == "connecting"
+                and session.caller_webrtc_connected_at is not None
+                and session.peer_webrtc_connected_at is not None
+            ):
+                target_status = "active"
+        elif event_name == "participant_left":
+            if room_name == session.app_room_name and participant_identity == str(session.device_id):
+                if session.status == "active":
+                    target_status = "ended"
+                    end_reason = "caller_disconnected"
+            elif (
+                session.peer_room_name is not None
+                and room_name == session.peer_room_name
+                and session.peer_device_id is not None
+                and participant_identity == str(session.peer_device_id)
+            ):
+                if session.status == "active":
+                    target_status = "ended"
+                    end_reason = "peer_disconnected"
+        elif event_name == "room_finished" and session.status in ("connecting", "active"):
+            target_status = "ended"
+            end_reason = "livekit_room_finished"
+    elif is_sip and sip_call_status:
         if sip_call_status in ("dialing", "ringing"):
             target_status = "ringing"
         elif sip_call_status == "active":
@@ -338,6 +384,28 @@ def process_livekit_webhook(
         external_event_id=external_event_id,
         call_id=session.id,
     )
+
+
+async def stop_worker_if_terminal(
+    db: Session | None,
+    call_id: uuid.UUID | None,
+    worker_coordinator: Any = None,
+) -> None:
+    """Stop any running worker subprocess once a webhook moves the session into a terminal state."""
+    if call_id is None:
+        return
+    session: CallSession | None = None
+    if db is not None:
+        session = db.execute(select(CallSession).where(CallSession.id == call_id)).scalar_one_or_none()
+    else:
+        session = _dev_sessions.get(call_id) or _dev_sessions.get(str(call_id))  # type: ignore[arg-type]
+    if session is not None and session.status in TERMINAL_CALL_STATUSES:
+        coord = worker_coordinator
+        if coord is None:
+            from app.services.worker_manager import get_default_worker_coordinator
+
+            coord = get_default_worker_coordinator()
+        await coord.stop_worker(call_id)
 
 
 def verify_exotel_webhook_request(

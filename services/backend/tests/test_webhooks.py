@@ -254,3 +254,115 @@ def test_exotel_webhook_auth_https_and_status_mapping(webhook_client):
     serialized = str([e.event_metadata for e in _dev_events])
     assert EXO_TOKEN not in serialized
     assert LK_SECRET not in serialized
+
+
+def _create_internet_session(status_val: str = "connecting") -> CallSession:
+    sid = uuid.uuid4()
+    caller_id = uuid.uuid4()
+    peer_id = uuid.uuid4()
+    sess = CallSession(
+        id=sid,
+        device_id=caller_id,
+        peer_device_id=peer_id,
+        call_type="internet",
+        direction="outgoing",
+        status=status_val,
+        mode="passthrough",
+        my_language="ta-IN",
+        other_language="te-IN",
+        callee_e164="",
+        app_room_name=f"tb-call-{sid}-app",
+        peer_room_name=f"tb-call-{sid}-peer",
+        pstn_room_name=f"tb-call-{sid}-peer",
+    )
+    register_dev_call_session(sess)
+    return sess
+
+
+def test_livekit_internet_call_participant_reconciliation_and_disconnect(webhook_client):
+    """Internet call webhooks reconcile -app/-peer joins, reject spoofed/3rd-party participants, and end on leave/room_finished."""
+    client, _ = webhook_client
+    sess = _create_internet_session(status_val="connecting")
+
+    # 1. Unauthorized 3rd-party identity in -app room must not mark caller connected or activate
+    p_intruder = {
+        "event": "participant_joined",
+        "id": "EV_NET_INTRUDER",
+        "createdAt": int(time.time()),
+        "room": {"name": sess.app_room_name},
+        "participant": {"identity": str(uuid.uuid4()), "kind": "STANDARD"},
+    }
+    raw_intr, tok_intr = _sign_livekit_body(p_intruder)
+    r_intr = client.post("/v1/webhooks/livekit", content=raw_intr, headers={"Authorization": tok_intr})
+    assert r_intr.status_code == 200
+    assert sess.status == "connecting"
+    assert sess.caller_webrtc_connected_at is None
+    assert sess.peer_webrtc_connected_at is None
+
+    # 2. Caller joins -app room -> still connecting until peer joins -peer room
+    p_caller = {
+        "event": "participant_joined",
+        "id": "EV_NET_CALLER",
+        "createdAt": int(time.time()),
+        "room": {"name": sess.app_room_name},
+        "participant": {"identity": str(sess.device_id), "kind": "STANDARD"},
+    }
+    raw_c, tok_c = _sign_livekit_body(p_caller)
+    r_c = client.post("/v1/webhooks/livekit", content=raw_c, headers={"Authorization": tok_c})
+    assert r_c.status_code == 200
+    assert sess.caller_webrtc_connected_at is not None
+    assert sess.peer_webrtc_connected_at is None
+    assert sess.status == "connecting"
+
+    # 3. Peer joins -peer room -> transitions connecting -> active
+    p_peer = {
+        "event": "participant_joined",
+        "id": "EV_NET_PEER",
+        "createdAt": int(time.time()),
+        "room": {"name": sess.peer_room_name},
+        "participant": {"identity": str(sess.peer_device_id), "kind": "STANDARD"},
+    }
+    raw_p, tok_p = _sign_livekit_body(p_peer)
+    r_p = client.post("/v1/webhooks/livekit", content=raw_p, headers={"Authorization": tok_p})
+    assert r_p.status_code == 200
+    assert sess.peer_webrtc_connected_at is not None
+    assert sess.status == "active"
+
+    # 4. Peer leaves -peer room -> ends session
+    p_left = {
+        "event": "participant_left",
+        "id": "EV_NET_LEFT",
+        "createdAt": int(time.time()),
+        "room": {"name": sess.peer_room_name},
+        "participant": {"identity": str(sess.peer_device_id), "kind": "STANDARD"},
+    }
+    raw_l, tok_l = _sign_livekit_body(p_left)
+    r_l = client.post("/v1/webhooks/livekit", content=raw_l, headers={"Authorization": tok_l})
+    assert r_l.status_code == 200
+    assert sess.status == "ended"
+    assert sess.end_reason == "peer_disconnected"
+
+
+def test_livekit_internet_call_room_finished_ends_session_and_stops_worker(webhook_client):
+    """room_finished on an active internet call ends session and stops the managed worker."""
+    from app.services.worker_manager import FakeWorkerCoordinator, get_worker_coordinator
+
+    client, _ = webhook_client
+    sess = _create_internet_session(status_val="active")
+
+    fake_coord = FakeWorkerCoordinator()
+    fake_coord.mark_worker_ready(call_id=sess.id)
+    app.dependency_overrides[get_worker_coordinator] = lambda: fake_coord
+
+    p_fin = {
+        "event": "room_finished",
+        "id": "EV_NET_ROOM_FIN",
+        "createdAt": int(time.time()),
+        "room": {"name": sess.app_room_name},
+    }
+    raw_f, tok_f = _sign_livekit_body(p_fin)
+    r_f = client.post("/v1/webhooks/livekit", content=raw_f, headers={"Authorization": tok_f})
+    assert r_f.status_code == 200
+    assert sess.status == "ended"
+    assert sess.end_reason == "livekit_room_finished"
+    assert sess.id in fake_coord.stopped_calls
