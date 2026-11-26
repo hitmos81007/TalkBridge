@@ -43,14 +43,9 @@ from app.services.internet_call_service import (
 )
 from app.services.livekit_service import LiveKitSipGateway
 from app.services.push_dispatcher import PushDispatcher, get_default_push_dispatcher
-from app.services.worker_manager import WorkerCoordinator, get_default_worker_coordinator
+from app.services.worker_manager import WorkerCoordinator, get_worker_coordinator
 
 router = APIRouter(prefix="/internet-calls", tags=["Internet Calls"])
-
-
-def get_worker_coordinator() -> WorkerCoordinator:
-    """Dependency providing WorkerCoordinator (overridable in tests)."""
-    return get_default_worker_coordinator()
 
 
 def get_push_dispatcher() -> PushDispatcher:

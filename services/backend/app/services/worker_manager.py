@@ -596,16 +596,25 @@ class FakeWorkerCoordinator(WorkerCoordinator):
         audio_mode: str | None = None,
         translation_ready: bool = True,
     ) -> None:
-        rec = self.records.get(str(call_id))
-        if rec:
-            rec.status = "ready"
-            rec.translation_ready = translation_ready
-            if control_url:
-                rec.control_url = control_url
-            if pid is not None:
-                rec.pid = pid
-            if audio_mode:
-                rec.active_audio_mode = audio_mode
+        key = str(call_id)
+        rec = self.records.get(key)
+        if rec is None:
+            rec = ManagedWorkerRecord(
+                call_id=call_id,
+                call_type="regular_number",
+                app_room_name=f"tb-call-{call_id}-app",
+                other_room_name=f"tb-call-{call_id}-pstn",
+                status="ready",
+            )
+            self.records[key] = rec
+        rec.status = "ready"
+        rec.translation_ready = translation_ready
+        if control_url:
+            rec.control_url = control_url
+        if pid is not None:
+            rec.pid = pid
+        if audio_mode:
+            rec.active_audio_mode = audio_mode
 
     def mark_worker_failed(self, call_id: uuid.UUID, reason: str) -> None:
         rec = self.records.get(str(call_id))
@@ -680,3 +689,8 @@ _default_worker_coordinator = InProcessWorkerCoordinator(spawn_subprocess=True)
 
 def get_default_worker_coordinator() -> WorkerCoordinator:
     return _default_worker_coordinator
+
+
+def get_worker_coordinator() -> WorkerCoordinator:
+    """FastAPI dependency returning active WorkerCoordinator (overridable in tests)."""
+    return get_default_worker_coordinator()

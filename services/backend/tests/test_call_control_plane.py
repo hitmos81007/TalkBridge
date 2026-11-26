@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.api.routes.calls import get_sip_gateway
 from app.core.config import Settings, get_settings
+from app.core.security import create_worker_session_token, get_device_secret, get_worker_secret
 from app.db.session import get_db
 from app.main import app
 from app.models.call import CallSession
@@ -20,6 +21,7 @@ from app.services.call_session_service import (
     register_dev_call_session,
 )
 from app.services.livekit_service import FakeLiveKitSipGateway, LiveKitSipError
+from app.services.worker_manager import FakeWorkerCoordinator, get_worker_coordinator
 
 
 @pytest.fixture
@@ -27,6 +29,7 @@ def control_plane_client():
     """Provides a fast isolated TestClient with fake DB (dev mode) and FakeLiveKitSipGateway."""
     clear_dev_call_stores()
     fake_sip = FakeLiveKitSipGateway()
+    fake_worker = FakeWorkerCoordinator(auto_ready=True)
     test_settings = Settings(
         ENVIRONMENT="development",
         DATABASE_URL=None,
@@ -45,6 +48,7 @@ def control_plane_client():
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[get_settings] = lambda: test_settings
     app.dependency_overrides[get_sip_gateway] = lambda: fake_sip
+    app.dependency_overrides[get_worker_coordinator] = lambda: fake_worker
 
     with TestClient(app) as client:
         yield client, fake_sip, test_settings
@@ -213,8 +217,8 @@ def test_cross_device_authorization_and_expired_token_rejection(control_plane_cl
 
 
 def test_mode_change_requires_active_call_and_consent_notice(control_plane_client):
-    """Translation mode cannot activate before call is active and consent notice is confirmed."""
-    client, _, _ = control_plane_client
+    """Translation mode ignores client-supplied worker_ready/consent flags and requires server+worker+remote consent."""
+    client, _, test_settings = control_plane_client
     dev_id, tok = _register_device(client)
     headers = {"Authorization": f"Bearer {tok}"}
 
@@ -222,6 +226,7 @@ def test_mode_change_requires_active_call_and_consent_notice(control_plane_clien
     sess = CallSession(
         id=sess_id,
         device_id=uuid.UUID(dev_id),
+        call_type="regular_number",
         direction="incoming",
         status="waiting_for_app",
         mode="passthrough",
@@ -242,35 +247,68 @@ def test_mode_change_requires_active_call_and_consent_notice(control_plane_clien
     # Cannot enter translated mode while not active yet
     m1 = client.post(
         f"/v1/calls/{sess_id}/mode",
-        json={"mode": "translated", "consent_notice_played": True},
+        json={"mode": "translated", "consent_notice_played": True, "worker_ready": True},
         headers=headers,
     )
     assert m1.status_code == 409
 
-    # Simulate authoritative active state -> still requires consent_notice_played=True
+    # Active state -> client claiming worker_ready=True and consent_notice_played=True is IGNORED -> 503 worker not ready!
     sess.status = "active"
-    m2 = client.post(
-        f"/v1/calls/{sess_id}/mode",
-        json={"mode": "translated", "consent_notice_played": False},
-        headers=headers,
-    )
-    assert m2.status_code == 400
-
-    # Worker not ready -> must fail closed (503) and stay in passthrough
-    m_not_ready = client.post(
-        f"/v1/calls/{sess_id}/mode",
-        json={"mode": "translated", "consent_notice_played": True, "worker_ready": False},
-        headers=headers,
-    )
-    assert m_not_ready.status_code == 503
-    assert sess.mode == "passthrough"
-
-    m3 = client.post(
+    m_spoofed = client.post(
         f"/v1/calls/{sess_id}/mode",
         json={"mode": "translated", "consent_notice_played": True, "worker_ready": True},
         headers=headers,
     )
+    assert m_spoofed.status_code == 503
+    assert sess.mode == "passthrough"
+
+    # Worker reports ready WITHOUT having published PSTN disclosure yet -> 400 disclosure missing!
+    wrk_tok = create_worker_session_token(sess_id, get_worker_secret(test_settings))
+    wrk_headers = {"Authorization": f"Bearer {wrk_tok}"}
+    assert (
+        client.post(
+            f"/v1/internet-calls/{sess_id}/worker-status",
+            json={"worker_status": "ready", "pstn_consent_played": False, "translation_ready": True},
+            headers=wrk_headers,
+        ).status_code
+        == 200
+    )
+    m_no_notice = client.post(
+        f"/v1/calls/{sess_id}/mode",
+        json={"mode": "translated", "consent_notice_played": True},
+        headers=headers,
+    )
+    assert m_no_notice.status_code == 400
+    assert sess.mode == "passthrough"
+
+    # Worker publishes PSTN audible disclosure -> still requires positive remote human consent (403)!
+    assert (
+        client.post(
+            f"/v1/internet-calls/{sess_id}/worker-status",
+            json={"worker_status": "ready", "pstn_consent_played": True, "translation_ready": True},
+            headers=wrk_headers,
+        ).status_code
+        == 200
+    )
+    m_no_remote_consent = client.post(f"/v1/calls/{sess_id}/mode", json={"mode": "translated"}, headers=headers)
+    assert m_no_remote_consent.status_code == 403
+    assert sess.mode == "passthrough"
+
+    # Spoofed caller / device-secret attempt on /pstn-consent-confirm is REJECTED (401)
+    assert (
+        client.post(
+            f"/v1/calls/{sess_id}/pstn-consent-confirm",
+            headers={"X-TalkBridge-Worker-Secret": get_device_secret(test_settings)},
+        ).status_code
+        == 401
+    )
+    assert client.post(f"/v1/calls/{sess_id}/pstn-consent-confirm", headers=headers).status_code == 401
+
+    # Valid session-scoped worker confirms remote PSTN consent -> translated mode succeeds!
+    assert client.post(f"/v1/calls/{sess_id}/pstn-consent-confirm", headers=wrk_headers).status_code == 200
+    m3 = client.post(f"/v1/calls/{sess_id}/mode", json={"mode": "translated"}, headers=headers)
     assert m3.status_code == 200
     assert m3.json()["session"]["mode"] == "translated"
     assert m3.json()["session"]["consent_notice_at"] is not None
+    assert m3.json()["session"]["peer_consent_confirmed_at"] is not None
     assert any(e.event_type == "mode_changed" for e in _dev_events)

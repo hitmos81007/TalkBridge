@@ -6,6 +6,7 @@ SIP participant creation, room cleanup, and technical audit events.
 
 from __future__ import annotations
 
+import hmac
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -16,7 +17,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.security import get_device_secret
+from app.core.security import (
+    extract_bearer_token,
+    get_device_secret,
+    get_worker_secret,
+    verify_worker_session_token,
+)
 from app.models.call import CallEvent, CallSession
 from app.models.device import AppDevice
 from app.schemas.call import (
@@ -423,13 +429,22 @@ async def initiate_outgoing_call(
         )
 
 
-def change_call_mode(
+async def change_call_mode(
     *,
     session: CallSession,
     req: CallModeUpdateRequest,
     db: Session | None,
+    worker_coordinator: WorkerCoordinator | None = None,
 ) -> CallActionResponse:
-    """Switches between passthrough and translated mode once PSTN call is active and notice played."""
+    """
+    Switches between passthrough and translated mode for Mode B PSTN calls.
+    Hardened security checks:
+    - Ignores client-supplied worker_ready and consent_notice_played hints.
+    - Verifies runtime worker readiness from WorkerCoordinator.
+    - Verifies server-tracked audible PSTN disclosure (consent_notice_at).
+    - Verifies positive remote PSTN agreement (peer_consent_confirmed_at).
+    - Synchronizes mode with running worker BEFORE persisting session.mode.
+    """
     if session.status in TERMINAL_CALL_STATUSES:
         raise HTTPException(
             status_code=status.HTTP_410_GONE,
@@ -440,30 +455,114 @@ def change_call_mode(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Translation mode can only be toggled while call is active (current: {session.status})",
         )
+
+    coordinator = worker_coordinator or get_default_worker_coordinator()
     now = datetime.now(UTC)
+
     if req.mode == "translated":
-        if not req.worker_ready:
+        runtime_status = coordinator.get_worker_status(session.id)
+        if runtime_status != "ready":
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Interpreter worker is not ready for translated mode; failing closed",
-            )
-        if not req.consent_notice_played and session.consent_notice_at is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="PSTN consent notice must be confirmed before activating translated mode",
+                detail=f"Interpreter worker is not ready (status: {runtime_status}); failing closed",
             )
         if session.consent_notice_at is None:
-            session.consent_notice_at = now
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Audible PSTN AI disclosure notice must be published before translated mode",
+            )
+        if session.peer_consent_confirmed_at is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Remote PSTN participant positive AI translation consent is required",
+            )
+
+        rec = coordinator.get_worker_record(session.id)
+        if rec is not None and (rec.control_url is not None or not hasattr(coordinator, "_spawn_subprocess")):
+            sync = await coordinator.request_mode_change(
+                call_id=session.id,
+                target_mode="translated",
+                consent_confirmed=True,
+            )
+            if not sync.ok:
+                session.mode = "passthrough"
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=f"Worker rejected translated mode ({sync.reason or sync.worker_state}); failing closed",
+                )
+        elif rec is None or not rec.translation_ready:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Interpreter worker pipeline unverified; failing closed",
+            )
+
         if session.translation_enabled_at is None:
             session.translation_enabled_at = now
+    else:
+        rec = coordinator.get_worker_record(session.id)
+        if (
+            rec is not None
+            and rec.status == "ready"
+            and (rec.control_url is not None or not hasattr(coordinator, "_spawn_subprocess"))
+        ):
+            await coordinator.request_mode_change(
+                call_id=session.id,
+                target_mode="passthrough",
+                consent_confirmed=False,
+            )
 
     session.mode = req.mode
     _record_event(
         db,
         session.id,
         "mode_changed",
-        {"mode": req.mode, "consent_notice_played": req.consent_notice_played},
+        {"mode": req.mode, "worker_confirmed": True},
     )
+    if db is not None:
+        db.commit()
+        db.refresh(session)
+    return CallActionResponse(session=CallSessionResponse.model_validate(session))
+
+
+def confirm_pstn_remote_consent(
+    *,
+    call_id: uuid.UUID,
+    authorization_header: str | None,
+    worker_secret_header: str | None,
+    db: Session | None,
+    settings: Settings,
+) -> CallActionResponse:
+    """
+    Records verified remote PSTN participant consent (e.g. DTMF confirmation captured by telephony/worker).
+    Restricted strictly to authenticated worker credentials (tb_wrk.* or WORKER_AUTH_SECRET).
+    """
+    worker_secret = get_worker_secret(settings)
+    bearer = extract_bearer_token(authorization_header)
+    authorized = False
+    if bearer and verify_worker_session_token(bearer, call_id, worker_secret) is not None:
+        authorized = True
+    elif worker_secret_header and hmac.compare_digest(worker_secret_header, worker_secret):
+        authorized = True
+
+    if not authorized:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid worker authorization for PSTN remote consent confirmation",
+        )
+
+    session: CallSession | None = None
+    if db is not None:
+        session = db.scalars(select(CallSession).where(CallSession.id == call_id)).first()
+    if session is None and settings.ENVIRONMENT == "development":
+        session = _dev_sessions.get(str(call_id))
+    if session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Call session '{call_id}' not found")
+    if session.status in TERMINAL_CALL_STATUSES:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail=f"Call terminated ({session.status})")
+
+    if session.peer_consent_confirmed_at is None:
+        session.peer_consent_confirmed_at = datetime.now(UTC)
+    _record_event(db, session.id, "pstn_remote_consent_confirmed", {})
     if db is not None:
         db.commit()
         db.refresh(session)

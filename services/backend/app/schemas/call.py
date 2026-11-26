@@ -152,16 +152,22 @@ class CallActionResponse(BaseModel):
 
 
 class CallModeUpdateRequest(BaseModel):
-    """Request to switch between passthrough and translated mode."""
+    """
+    Request to switch between passthrough and translated mode.
+    NOTE: Client-supplied worker_ready / consent_notice_played are deprecated and IGNORED
+    as authoritative proof; backend verifies worker runtime state and consent independently.
+    """
 
     mode: TranslationMode
-    consent_notice_played: bool = Field(
-        default=False,
-        description="Must be True before entering translated mode",
+    consent_notice_played: bool | None = Field(
+        default=None,
+        deprecated=True,
+        description="Deprecated/ignored client hint; backend requires server-tracked disclosure + positive consent",
     )
-    worker_ready: bool = Field(
-        default=True,
-        description="Authoritative readiness confirmation from the isolated interpreter worker",
+    worker_ready: bool | None = Field(
+        default=None,
+        deprecated=True,
+        description="Deprecated/ignored client hint; backend verifies authenticated worker readiness",
     )
 
 

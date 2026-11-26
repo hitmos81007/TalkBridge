@@ -29,6 +29,7 @@ from app.schemas.call import (
 from app.services.call_session_service import (
     accept_call_session,
     change_call_mode,
+    confirm_pstn_remote_consent,
     decline_or_end_call,
     initiate_outgoing_call,
     load_owned_session,
@@ -36,6 +37,7 @@ from app.services.call_session_service import (
     resolve_app_room_token,
 )
 from app.services.livekit_service import LiveKitCloudSipGateway, LiveKitSipGateway
+from app.services.worker_manager import WorkerCoordinator, get_worker_coordinator
 
 logger = logging.getLogger("talkbridge.calls")
 router = APIRouter(prefix="/calls", tags=["Calls"])
@@ -94,17 +96,45 @@ def get_call_session(
     "/{call_id}/mode",
     response_model=CallActionResponse,
     summary="Update Call Translation Mode",
-    description="Toggles passthrough vs translated mode after PSTN consent confirmation.",
+    description="Toggles passthrough vs translated mode after authoritative worker readiness, audible disclosure, and positive remote consent.",
 )
-def update_call_mode(
+async def update_call_mode(
     call_id: uuid.UUID,
     payload: CallModeUpdateRequest,
     current_device: AppDevice = Depends(get_current_device),
     db: Session | None = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    worker_coordinator: WorkerCoordinator = Depends(get_worker_coordinator),
 ) -> CallActionResponse:
     session = load_owned_session(session_id=call_id, device=current_device, db=db, settings=settings)
-    return change_call_mode(session=session, req=payload, db=db)
+    return await change_call_mode(
+        session=session,
+        req=payload,
+        db=db,
+        worker_coordinator=worker_coordinator,
+    )
+
+
+@router.post(
+    "/{call_id}/pstn-consent-confirm",
+    response_model=CallActionResponse,
+    summary="Confirm Positive PSTN Participant AI Consent",
+    description="Authenticated worker/telephony callback recording positive human agreement (never caller-spoofable).",
+)
+def confirm_pstn_consent(
+    call_id: uuid.UUID,
+    authorization: str | None = Header(default=None),
+    x_talkbridge_worker_secret: str | None = Header(default=None, alias="X-TalkBridge-Worker-Secret"),
+    db: Session | None = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> CallActionResponse:
+    return confirm_pstn_remote_consent(
+        call_id=call_id,
+        authorization_header=authorization,
+        worker_secret_header=x_talkbridge_worker_secret,
+        db=db,
+        settings=settings,
+    )
 
 
 @router.post(

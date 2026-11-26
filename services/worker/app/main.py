@@ -184,6 +184,18 @@ class WorkerControlServer:
                 )
                 return
 
+            if method == "POST" and path == "/control/pstn-consent":
+                payload = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+                played = await self.worker.announce_pstn_consent_notice(
+                    notice_text=payload.get("notice_text"),
+                )
+                await self._send_json(
+                    writer,
+                    200 if played else 400,
+                    {"ok": played, "consent_notice_published": played},
+                )
+                return
+
             if method == "POST" and path == "/control/stop":
                 self.stop_event.set()
                 await self._send_json(writer, 200, {"ok": True, "worker_state": "stopping"})
