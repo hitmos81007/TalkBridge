@@ -119,6 +119,22 @@ def _parse_pstn_room_session_id(room_name: str | None) -> uuid.UUID | None:
         return None
 
 
+def _validate_inbound_pstn_room_name(room_name: str | None) -> tuple[bool, uuid.UUID | None]:
+    """
+    Validates an inbound LiveKit SIP room name without assuming a fabricated UUID.
+    Supports both canonical `tb-call-{uuid}-pstn` and LiveKit `SIPDispatchRuleIndividual`
+    prefix rooms (e.g. `tb-call-+919876543210_xyz` or `tb-pstn-...`).
+    Never permits `-app` or `-peer` rooms or arbitrary non-prefixed room names.
+    """
+    if not room_name or any(ch.isspace() for ch in room_name) or len(room_name) > 128:
+        return False, None
+    if room_name.endswith(("-app", "-peer")):
+        return False, None
+    if not room_name.startswith(("tb-call-", "tb-pstn-")):
+        return False, None
+    return True, _parse_pstn_room_session_id(room_name)
+
+
 def _resolve_active_device_for_did(
     db: Session | None,
     settings: Settings,
@@ -162,9 +178,20 @@ def _bootstrap_inbound_pstn_session(
     Idempotently bootstraps an incoming Mode B CallSession from an authenticated LiveKit SIP webhook.
     Rejects unknown DIDs, arbitrary room names, and inactive devices.
     """
-    session_id = _parse_pstn_room_session_id(room_name)
-    if session_id is None:
+    valid_room, parsed_session_id = _validate_inbound_pstn_room_name(room_name)
+    if not valid_room:
         return None, "Invalid or non-canonical PSTN room name for inbound SIP bootstrap"
+
+    existing = _find_session_by_room_or_provider_id(
+        db,
+        settings,
+        room_name=room_name,
+        provider_call_id=sip_call_id,
+    )
+    if existing is not None:
+        return existing, "existing"
+
+    session_id = parsed_session_id or uuid.uuid4()
 
     did_e164 = (
         str(
@@ -371,7 +398,7 @@ def process_livekit_webhook(
     }
 
     is_sip_event = participant_kind == lk_models.ParticipantInfo.Kind.SIP or (
-        room_name is not None and room_name.endswith("-pstn") and sip_call_status is not None
+        _validate_inbound_pstn_room_name(room_name)[0] and sip_call_status is not None
     )
 
     if session is None:

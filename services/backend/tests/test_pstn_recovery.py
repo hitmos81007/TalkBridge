@@ -6,6 +6,7 @@ Zero billable calls or external network requests are performed.
 
 from __future__ import annotations
 
+import json
 import uuid
 from types import SimpleNamespace
 
@@ -514,3 +515,117 @@ def test_inactive_device_rejected_for_inbound_did(monkeypatch: pytest.MonkeyPatc
     )
     assert ack.status == "ignored"
     assert "inactive" in (ack.detail or "").lower()
+
+
+def test_inbound_sip_dispatch_rule_individual_room_mapping_and_guards(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    CP3: Validates that real LiveKit SIPDispatchRuleIndividual room names
+    (e.g. `tb-call-+919876543210_disp1` with no fabricated UUID) bootstrap cleanly,
+    assign a separate canonical `-app` room token, reject `-app`/`-peer`/arbitrary rooms,
+    and correlate subsequent SIP events to the same CallSession.
+    """
+    from app.api.routes.calls import get_sip_gateway
+    from app.core.config import get_settings
+    from app.db.session import get_db
+    from app.services.worker_manager import get_worker_coordinator
+
+    test_settings = Settings(
+        _env_file=None,
+        ENVIRONMENT="development",
+        LIVEKIT_URL="wss://lk.example.cloud",
+        LIVEKIT_API_KEY="lk_k",
+        LIVEKIT_API_SECRET="lk_s",
+        EXOTEL_DID_E164="+918047291593",
+        WORKER_AUTH_SECRET="wrk-secret-test-123",
+    )
+    coord = InProcessWorkerCoordinator(spawn_subprocess=False)
+    app.dependency_overrides[get_db] = lambda: None
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    app.dependency_overrides[get_sip_gateway] = lambda: FakeLiveKitSipGateway()
+    app.dependency_overrides[get_worker_coordinator] = lambda: coord
+
+    try:
+        client = TestClient(app)
+        _, dev_token = _register_test_device(client, did_e164="+918047291593")
+
+        def _fake_verify(*, raw_body: str, authorization: str | None, settings: Settings):
+            payload = json.loads(raw_body)
+            return SimpleNamespace(
+                event=payload["event"],
+                id=payload["id"],
+                room=SimpleNamespace(name=payload["room_name"]),
+                participant=SimpleNamespace(
+                    kind=payload.get("kind", 3),
+                    identity=payload.get("identity", "sip-+919999888877"),
+                    attributes=payload.get("attributes", {}),
+                    disconnect_reason=payload.get("disconnect_reason"),
+                ),
+            )
+
+        monkeypatch.setattr("app.services.webhook_service.verify_livekit_webhook_event", _fake_verify)
+
+        # 1. Reject arbitrary room name and -app/-peer room spoofing
+        for bad_room in ("arbitrary-room", "tb-call-1234-app", "tb-call-1234-peer"):
+            bad = client.post(
+                "/v1/webhooks/livekit",
+                headers={"Authorization": "Bearer sig"},
+                json={
+                    "event": "participant_joined",
+                    "id": f"evt-bad-{bad_room}",
+                    "room_name": bad_room,
+                    "attributes": {"sip.trunkPhoneNumber": "+918047291593", "sip.callStatus": "ringing"},
+                },
+            )
+            assert bad.status_code == 200
+            assert bad.json()["status"] == "ignored"
+
+        # 2. Valid LiveKit SIPDispatchRuleIndividual room name (no UUID in room name)
+        lk_dispatch_room = "tb-call-+919999888877_disp99"
+        r1 = client.post(
+            "/v1/webhooks/livekit",
+            headers={"Authorization": "Bearer sig"},
+            json={
+                "event": "participant_joined",
+                "id": "evt-lk-disp-1",
+                "room_name": lk_dispatch_room,
+                "attributes": {
+                    "sip.trunkPhoneNumber": "+918047291593",
+                    "sip.phoneNumber": "+919999888877",
+                    "sip.callID": "SCL_DISP_99",
+                    "sip.callStatus": "ringing",
+                },
+            },
+        )
+        assert r1.status_code == 200
+        assert r1.json()["status"] == "processed"
+        call_id = r1.json()["call_id"]
+        assert call_id is not None
+
+        # 3. Subsequent event on the same dispatch room updates the same session (no duplicate)
+        r2 = client.post(
+            "/v1/webhooks/livekit",
+            headers={"Authorization": "Bearer sig"},
+            json={
+                "event": "participant_joined",
+                "id": "evt-lk-disp-2",
+                "room_name": lk_dispatch_room,
+                "attributes": {
+                    "sip.trunkPhoneNumber": "+918047291593",
+                    "sip.callID": "SCL_DISP_99",
+                    "sip.callStatus": "active",
+                },
+            },
+        )
+        assert r2.status_code == 200
+        assert r2.json()["call_id"] == call_id
+
+        # 4. Accept returns restricted -app token (never the -pstn dispatch room)
+        acc = client.post(f"/v1/calls/{call_id}/accept", headers={"Authorization": f"Bearer {dev_token}"})
+        assert acc.status_code == 200
+        tok = acc.json()["app_room_token"]
+        assert tok["room_name"] == f"tb-call-{call_id}-app"
+        assert tok["room_name"] != lk_dispatch_room
+    finally:
+        app.dependency_overrides.clear()
