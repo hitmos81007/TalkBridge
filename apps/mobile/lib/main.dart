@@ -3,5 +3,5 @@ import 'app/talkbridge_app.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const TalkBridgeApp());
+  runApp(const TalkBridgeApp(enableForegroundPolling: true));
 }

@@ -1,14 +1,20 @@
 import 'package:flutter/material.dart';
 import 'app_theme.dart';
+import '../controllers/call_controller.dart';
+import '../controllers/call_signalling_controller.dart';
 import '../controllers/device_controller.dart';
 import '../controllers/preferences_controller.dart';
 import '../screens/call/call_home_screen.dart';
 import '../screens/history/history_screen.dart';
 import '../screens/onboarding/welcome_screen.dart';
 import '../screens/settings/settings_screen.dart';
+import '../services/call_service.dart';
 import '../services/device_identity_repository.dart';
 import '../services/device_registration_service.dart';
+import '../services/http_call_service.dart';
+import '../services/livekit_service.dart';
 import '../services/local_preferences_repository.dart';
+import '../services/notification_service.dart';
 import '../services/permission_service.dart';
 import '../services/secure_credential_store.dart';
 import '../widgets/device_scope.dart';
@@ -20,6 +26,11 @@ class TalkBridgeApp extends StatefulWidget {
   final PreferencesController? preferencesController;
   final DeviceController? deviceController;
   final SecureCredentialStore? secureCredentialStore;
+  final CallController? callController;
+  final CallService? callService;
+  final NotificationService? notificationService;
+  final LiveKitConnectionService? liveKitService;
+  final bool enableForegroundPolling;
 
   const TalkBridgeApp({
     super.key,
@@ -27,6 +38,11 @@ class TalkBridgeApp extends StatefulWidget {
     this.preferencesController,
     this.deviceController,
     this.secureCredentialStore,
+    this.callController,
+    this.callService,
+    this.notificationService,
+    this.liveKitService,
+    this.enableForegroundPolling = false,
   });
 
   @override
@@ -38,6 +54,14 @@ class _TalkBridgeAppState extends State<TalkBridgeApp> {
   late final bool _internalController;
   late final DeviceController _deviceController;
   late final bool _internalDeviceController;
+  late final LiveKitConnectionService _liveKitService;
+  late final bool _internalLiveKitService;
+  late final CallController _callController;
+  late final bool _internalCallController;
+  late final CallService _callService;
+  late final NotificationService _notificationService;
+  late final bool _internalNotificationService;
+  late final CallSignallingController _signallingController;
 
   @override
   void initState() {
@@ -66,10 +90,79 @@ class _TalkBridgeAppState extends State<TalkBridgeApp> {
       _internalDeviceController = true;
       _deviceController.initialize();
     }
+
+    if (widget.liveKitService != null) {
+      _liveKitService = widget.liveKitService!;
+      _internalLiveKitService = false;
+    } else {
+      _liveKitService = DefaultLiveKitConnectionService();
+      _internalLiveKitService = true;
+    }
+
+    if (widget.callController != null) {
+      _callController = widget.callController!;
+      _internalCallController = false;
+    } else {
+      _callController = CallController(
+        liveKitService: _liveKitService,
+        permissionService: widget.permissionService,
+      );
+      _internalCallController = true;
+    }
+
+    _callService = widget.callService ??
+        HttpCallService(
+          bearerTokenProvider: () => _deviceController.identity?.deviceToken,
+          controller: _callController,
+        );
+
+    _callController.onLocalWebRtcConnected = (callId) {
+      if (_callController.callType.apiValue == 'internet' &&
+          _deviceController.isRegistered &&
+          _callService is! UnavailableCallService) {
+        _callService.confirmWebRtcConnected(callId).then((dto) {
+          _callController.syncFromBackend(
+            backendStatus: dto.status,
+            mode: dto.mode,
+            isWorkerReady: dto.workerStatus == 'ready',
+            callerConsented: dto.callerConsented,
+            peerConsented: dto.peerConsented,
+          );
+        }).catchError((_) {});
+      }
+    };
+
+    if (widget.notificationService != null) {
+      _notificationService = widget.notificationService!;
+      _internalNotificationService = false;
+    } else {
+      _notificationService = FirebaseNotificationService();
+      _internalNotificationService = true;
+    }
+
+    _signallingController = CallSignallingController(
+      callService: _callService,
+      notificationService: _notificationService,
+      deviceController: _deviceController,
+      enablePolling: widget.enableForegroundPolling,
+    );
+    if (widget.enableForegroundPolling || widget.notificationService != null) {
+      _signallingController.initialize();
+    }
   }
 
   @override
   void dispose() {
+    _signallingController.dispose();
+    if (_internalNotificationService) {
+      _notificationService.dispose();
+    }
+    if (_internalCallController) {
+      _callController.dispose();
+    }
+    if (_internalLiveKitService) {
+      _liveKitService.dispose();
+    }
     if (_internalController) {
       _controller.dispose();
     }
@@ -92,6 +185,9 @@ class _TalkBridgeAppState extends State<TalkBridgeApp> {
           home: _AppStartupGate(
             controller: _controller,
             permissionService: widget.permissionService,
+            callService: _callService,
+            callController: _callController,
+            signallingController: _signallingController,
           ),
         ),
       ),
@@ -103,10 +199,16 @@ class _TalkBridgeAppState extends State<TalkBridgeApp> {
 class _AppStartupGate extends StatelessWidget {
   final PreferencesController controller;
   final PermissionService permissionService;
+  final CallService callService;
+  final CallController callController;
+  final CallSignallingController signallingController;
 
   const _AppStartupGate({
     required this.controller,
     required this.permissionService,
+    required this.callService,
+    required this.callController,
+    required this.signallingController,
   });
 
   @override
@@ -161,13 +263,16 @@ class _AppStartupGate extends StatelessWidget {
           );
         }
 
-        // First launch: show Onboarding Welcome Screen
         if (!controller.onboardingCompleted) {
           return const WelcomeScreen();
         }
 
-        // Subsequent launch: bypass onboarding directly to main navigation
-        return MainNavigationShell(permissionService: permissionService);
+        return MainNavigationShell(
+          permissionService: permissionService,
+          callService: callService,
+          callController: callController,
+          signallingController: signallingController,
+        );
       },
     );
   }
@@ -176,10 +281,16 @@ class _AppStartupGate extends StatelessWidget {
 /// Main navigation shell hosting the 3 core tabs (Call, History, Settings).
 class MainNavigationShell extends StatefulWidget {
   final PermissionService permissionService;
+  final CallService? callService;
+  final CallController? callController;
+  final CallSignallingController? signallingController;
 
   const MainNavigationShell({
     super.key,
     required this.permissionService,
+    this.callService,
+    this.callController,
+    this.signallingController,
   });
 
   @override
@@ -195,7 +306,11 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   void initState() {
     super.initState();
     _screens = [
-      const CallHomeScreen(),
+      CallHomeScreen(
+        callService: widget.callService,
+        callController: widget.callController,
+        signallingController: widget.signallingController,
+      ),
       const HistoryScreen(),
       SettingsScreen(permissionService: widget.permissionService),
     ];
