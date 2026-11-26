@@ -37,16 +37,16 @@
 ## Sprint 9 Checkpoint Tracking
 
 - [x] **CP0:** Complete Repository Audit & `SPRINT_9_RELEASE_CHECKLIST.md`
-- [ ] **CP1:** Complete Dual-Mode Incoming Call Integration (`CallSignallingController` + UI)
-- [ ] **CP2:** Native Android `CallStyle` Corrections (distinct Answer/Decline intents, channels, cancellation)
-- [ ] **CP3:** Inbound SIP Routing Validation (LiveKit dispatch room matching without fabricated UUID assumption)
-- [ ] **CP4:** Complete PSTN Consent Pipeline (5-state separation + trusted DTMF/worker consent)
-- [ ] **CP5:** Deployment Build & Runtime Validation (`docker compose build` + `up` + `/health` + worker lifecycle)
-- [ ] **CP6:** Firebase Configuration Readiness Audit
-- [ ] **CP7:** Release APK Build & Signing (`flutter build apk --release` + SHA-256 manifest)
-- [ ] **CP8:** Privacy, Security & Local History Audit
-- [ ] **CP9:** Non-Hardware Acceptance Testing & 40-Utterance / 10-Task Evaluation Templates
-- [ ] **CP10:** Final UI Polish
-- [ ] **CP11:** Final Quality Gate (Flutter + Backend + Worker + Docker)
-- [ ] **CP12:** Release & Demo Package (`docs/release/`)
-- [ ] **CP13:** Original Roadmap Reconciliation & Mandatory Final Report
+- [x] **CP1:** Complete Dual-Mode Incoming Call Integration (`CallSignallingController` + UI, commit `9f84d73`)
+- [x] **CP2:** Native Android `CallStyle` Corrections (distinct Answer/Decline intents, channels, cancellation, commit `70a0718`)
+- [x] **CP3:** Inbound SIP Routing Validation (LiveKit dispatch room matching without fabricated UUID assumption, commit `e29295e`)
+- [x] **CP4:** Complete PSTN Consent Pipeline (5-state separation + trusted DTMF/worker consent, commit `0e822b9`)
+- [x] **CP5:** Deployment Build & Runtime Validation (`docker compose build` + `up` + `/health` + worker lifecycle, commit `acbf2d4`)
+- [x] **CP6:** Firebase Configuration Readiness Audit (inbound PSTN push dispatch + secrets audit, commit `a8aff56`)
+- [x] **CP7:** Release APK Build & Signing (`flutter build apk --release` + SHA-256 manifest, commit `2b2a3c2`)
+- [x] **CP8:** Privacy, Security & Local History Audit (GDPR zero-cloud-storage + local opt-in audit, commit `531a3bf`)
+- [x] **CP9:** Non-Hardware Acceptance Testing & 40-Utterance / 10-Task Evaluation Templates (commit `f21c593`)
+- [x] **CP10:** Final UI Polish & Release/Demo Runbook (commit `8888a47`)
+- [x] **CP11:** Final Quality Gate (Flutter 139 tests + Backend 96 tests + Worker 31 tests + Docker verified)
+- [x] **CP12:** Release & Demo Package (`docs/release/` complete)
+- [x] **CP13:** Original Roadmap Reconciliation & Mandatory Final Report

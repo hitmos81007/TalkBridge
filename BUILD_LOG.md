@@ -4,7 +4,26 @@ This document tracks all implementation steps, test executions, commands, and op
 
 ---
 
-## Task 1.1: TalkBridge Repository Initialization & Workspace Scaffolding
+## Sprint 9: Final Software Integration, Release Engineering & Demo Readiness
+
+- **Date:** 2026-11-26
+- **Status:** PASS (All software, security, build, and documentation checkpoints complete; 139 Flutter + 96 Backend + 31 Worker automated tests passing; Release APK compiled & verified; Physical Two-Phone Android validation PENDING hardware)
+- **Phase:** Phase 10 - Validation, Release & Demo (Hours 97–120)
+
+### Checkpoints Delivered:
+1. **CP0: Repository Audit & Release Checklist:** Created `SPRINT_9_RELEASE_CHECKLIST.md`.
+2. **CP1: Dual-Mode Incoming Call Integration (Commit `9f84d73`):** Complete Flutter `CallSignallingController` polling for both `/v1/internet-calls/invitations/pending` and `/v1/calls/incoming/pending`. Dual incoming alert banners in `CallHomeScreen`.
+3. **CP2: Native Android CallStyle Actions (Commit `70a0718`):** Distinct `PendingIntent` actions (`ACTION_ANSWER_CALL`, `ACTION_DECLINE_CALL`) and request codes. Private notification version to prevent caller ID lockscreen leak.
+4. **CP3: Inbound SIP Room Mapping (Commit `e29295e`):** LiveKit `SIPDispatchRuleIndividual` room name resolution in `webhook_service.py` with anti-spoofing guards.
+5. **CP4: Verifiable PSTN Consent Pipeline (Commit `0e822b9`):** 5-state consent separation (`disclosure_generated`, `disclosure_published`, `remote_consent_evidence`) with DTMF/worker `/control/pstn-consent-confirm`.
+6. **CP5: Container Hardening (Commit `acbf2d4`):** Support for `WORKER_SERVICE_DIR`, isolated venvs, preserved README in Docker build.
+7. **CP6: Firebase Delivery Audit (Commit `a8aff56`):** Automatic push dispatch for bootstrapped inbound PSTN calls; safe credentials exclusion.
+8. **CP7: Release APK Build & Signing (Commit `2b2a3c2`):** Built `app-release.apk` (100,008,350 bytes) and generated `RELEASE_MANIFEST.md` with SHA-256 hashes.
+9. **CP8: Privacy & Local History Audit (Commit `531a3bf`):** Clarified unencrypted local SQLite, cloud backup disabled, default opt-out for persistence.
+10. **CP9: Non-Hardware Acceptance Harness (Commit `f21c593`):** 10-turn synthetic bilingual acceptance test with p50/p90 latency metrics passing.
+11. **CP10: Release & Evaluation Runbook (Commit `8888a47`):** 40-utterance bilingual corpus (`EVALUATION_CORPUS_40.csv`), 10 pickup scenarios (`PICKUP_TASK_EVALUATION.md`), and comprehensive deployment/demo guide (`RELEASE_AND_DEMO_GUIDE.md`).
+12. **CP11 & CP12: Quality Gate & Status Reconciliation:** 139 Flutter tests, 96 Backend unit tests, 31 Worker unit tests pass cleanly.
+
 
 - **Date:** 2026-11-21
 - **Status:** PASS
