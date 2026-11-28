@@ -7,7 +7,15 @@
 
 ## 1. Overview
 
-TalkBridge enables an Android mobile user to engage in a seamless, real-time translated voice conversation with an ordinary cellular telephone user. The remote participant requires **no application, no smartphone, and no mobile internet connection**.
+TalkBridge enables real-time translated voice conversations between Indian language speakers (supporting colloquial Tamil `ta-IN` ↔ Telugu `te-IN`). The system operates across two calling modes:
+- **Mode A — Internet Call (App-to-App):** Two Android smartphone users connect over mobile data or Wi-Fi using short `TB-XXXX-XXXX` invite codes, with bidirectional translated audio and synchronized live captions.
+- **Mode B — Regular Number Call (App-to-PSTN):** An Android mobile user connects with an ordinary cellular telephone user over the cellular network. The remote participant requires **no application, no smartphone, and no mobile internet connection**.
+
+### MVP Milestone Status: Verified Working Prototype (Mode A)
+- **Result:** **INTERNET CALLING MVP: USER-VERIFIED WORKING PROTOTYPE** (`USER_VERIFIED_HARDWARE_PASS`)
+- **Hardware Validation:** Verified by repository owner across two physical Android smartphones communicating via an HTTPS tunnel with live bidirectional Tamil (`ta-IN`) ↔ Telugu (`te-IN`) speech translation, device registration, `TB-XXXX-XXXX` invite codes, and synchronized on-screen captions.
+- **Telephony PSTN Mode:** Mode B software is complete and unit-tested, but currently **`PROVIDER_BLOCKED`** pending Exotel commercial Dynamic SIP v2 trunk enablement.
+- **Official Closure Report:** See [`docs/release/TALKBRIDGE_MVP_CLOSURE_REPORT.md`](docs/release/TALKBRIDGE_MVP_CLOSURE_REPORT.md).
 
 Key capabilities:
 - **Bidirectional Tamil ↔ Telugu translation** for Indian phone calls.
@@ -72,6 +80,7 @@ Comprehensive system documentation is maintained inside [`TalkBridge_Vibe_Coding
 6. `docs/06_IMPLEMENTATION_PLAN.md` — 120-Hour Execution Roadmap
 7. `HOUR_BY_HOUR_120H.md` — Quick Milestone Checklist
 8. `REFERENCES.md` — Telephony, SDK & API Documentation Links
+9. [`docs/release/TALKBRIDGE_MVP_CLOSURE_REPORT.md`](docs/release/TALKBRIDGE_MVP_CLOSURE_REPORT.md) — Official Internet Calling MVP Closure Report (`USER_VERIFIED_HARDWARE_PASS`)
 
 ---
 

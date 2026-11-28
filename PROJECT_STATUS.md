@@ -1,8 +1,8 @@
 # TalkBridge Project Status
 
-**Current Date:** 2026-11-26  
-**Current Phase:** Sprint 9 Complete — Final Software Integration, Release Engineering & Demo Readiness  
-**Overall Status:** GREEN / SOFTWARE COMPLETE / READY FOR PHYSICAL HARDWARE VALIDATION (Dual Calling Modes Mode A Internet + Mode B PSTN Software Fully Wired; Release APK Built & SHA-256 Manifest Verified; 139 Flutter + 96 Backend + 31 Worker Automated Tests Passing; 40-Utterance Bilingual Corpus + 10-Task Evaluation Scenarios + Demo Runbook Complete; Physical Two-Phone Android Testing PENDING acquisition; Exotel SIP v2 PSTN `PROVIDER_BLOCKED`)
+**Current Date:** 2026-11-28  
+**Current Phase:** MVP Milestone Closure — Mode A Internet Calling Verified on Physical Android Hardware  
+**Overall Status:** GREEN / INTERNET CALLING MVP: USER-VERIFIED WORKING PROTOTYPE (`USER_VERIFIED_HARDWARE_PASS`) / MODE B REGULAR NUMBER PSTN `PROVIDER_BLOCKED` (Two-phone physical Android test confirmed bidirectional Tamil ↔ Telugu translation, live captions, and invite code discovery; Mode B software complete, awaiting Exotel Dynamic SIP v2 upgrade; 139 Flutter + 96 Backend + 31 Worker Automated Tests Passing; Release APK Built & SHA-256 Manifest Verified; Official Closure Report in `docs/release/TALKBRIDGE_MVP_CLOSURE_REPORT.md`)
 
 ---
 
@@ -17,9 +17,9 @@
 | **Phase 5** | **Call Control & Isolated Worker** | **31–42** | **COMPLETE (Core control plane, webhooks & two-room worker verified)** | **Hour 42** |
 | **Phase 6** | **Real-Time AI Pipeline** | **43–66** | **COMPLETE (Saaras/Mayura/Bulbul bidirectional pipeline + LiveKit synthetic harness verified; human voice pending hardware)** | **Hour 66** |
 | Phase 7 | Outgoing App Call (Mode B SIP + Mode A Internet) | 67–72 | **COMPLETE (Dual-mode UI, LiveKit Media & Session FSM verified; Exotel PSTN SIP BLOCKED)** | Hour 72 |
-| Phase 8 | Incoming Signalling & Mid-Call Consent/Translation | 73–84 | **COMPLETE (Dual-mode incoming polling + CallStyle actions + 5-state consent verified; Hardware Phone Test PENDING)** | Hour 84 |
+| Phase 8 | Incoming Signalling & Mid-Call Consent/Translation | 73–84 | **COMPLETE (Dual-mode incoming polling + CallStyle actions + 5-state consent verified)** | Hour 84 |
 | Phase 9 | Supporting Features & Hardening | 85–96 | **COMPLETE (Local sqflite transcripts + GDPR delete, Location/Maps share, exponential STT backoff & WebRTC reconnect banner)** | Hour 96 |
-| Phase 10 | Validation, Release & Demo | 97–120 | **SOFTWARE COMPLETE / HARDWARE PENDING (Release APK built, 40-utterance corpus, 10 pickup scenarios, demo guide ready; 2 physical Android phones required for live hardware test)** | Hour 120 |
+| Phase 10 | Validation, Release & Demo | 97–120 | **INTERNET CALLING MVP CLOSED (`USER_VERIFIED_HARDWARE_PASS`); Mode B PSTN Telephony PROVIDER_BLOCKED** | Hour 120 |
 
 ---
 
@@ -182,12 +182,27 @@
   - Eliminated LiveKit Python SDK `livekit_ffi` unknown-handle warning via `unpublish_track -> room.disconnect -> AudioSource.aclose` teardown ordering (`0` warnings observed live on LiveKit Cloud).
   - Verified Flutter `127/127` tests (`flutter analyze` clean, `app-debug.apk` `232,272,290` bytes), Worker `29/29` tests, and Backend `87/87` tests (`81` unit + `6` live DB integration).
 
+- [x] **Task 9.1 (Sprint 9 — Final Software Integration & Release Engineering):**
+  - Integrated dual calling modes (Mode A Internet + Mode B Regular Number), CallStyle notifications, 5-state consent separation, Docker container configurations, and release APK compilation (`apps/mobile/build/app/outputs/flutter-apk/app-release.apk`, 100,008,350 bytes, SHA-256 verified in `docs/release/RELEASE_MANIFEST.md`).
+  - Full automated suite: 139 Flutter tests, 96 backend tests, 31 worker tests passing (266 total automated tests).
+  - Bilingual 40-utterance evaluation corpus created in `docs/release/EVALUATION_CORPUS_40.csv` and 10 pickup task scenarios in `docs/release/PICKUP_TASK_EVALUATION.md`.
+
+- [x] **Task 10.1 (MVP Milestone Closure — Physical Hardware Demonstration):**
+  - **Status:** **`USER_VERIFIED_HARDWARE_PASS`** (owner-confirmed).
+  - Demonstrated on two physical Android smartphones communicating with FastAPI backend via HTTPS tunnel.
+  - Device registration and `TB-XXXX-XXXX` invite code discovery successfully executed.
+  - Mode A Internet Call connected over WebRTC (`tb-call-{id}-app` and `tb-call-{id}-peer`).
+  - Bidirectional Tamil (`ta-IN`) ↔ Telugu (`te-IN`) speech translation verified live in both directions.
+  - Live captions synchronized via data channel and audible Bulbul TTS speech heard on devices.
+  - Official closure report published: [`docs/release/TALKBRIDGE_MVP_CLOSURE_REPORT.md`](docs/release/TALKBRIDGE_MVP_CLOSURE_REPORT.md).
+
 ---
 
 ## 3. Pending Milestones & Blockers in Phases 4–8
 
-- [ ] **Exotel Dynamic SIP Trunk Provisioning:** Exotel account is `Trial` (`api.exotel.com`) and rejects `/v2/accounts/{sid}/trunks` with HTTP 400 (`Exotel API Version v2 not supported`). Requires KYC upgrade / Dynamic SIP enablement & LiveKit inbound/outbound SIP trunk provisioning.
-- [ ] **Live Human Speech Evaluation & Physical Device Testing:** Real 20-utterance human Tamil/Telugu voice evaluation, Android handset WebRTC audio verification, and live inbound/outbound PSTN smoke calls pending Exotel SIP entitlement + physical Android device (`adb devices`).
+- [x] **Physical Device Internet Calling Validation (Mode A):** **COMPLETE (`USER_VERIFIED_HARDWARE_PASS`)** — Owner confirmed live two-phone Internet Call translation on real Android hardware.
+- [ ] **Exotel Dynamic SIP Trunk Provisioning (Mode B):** Exotel account is `Trial` (`api.exotel.com`) and rejects `/v2/accounts/{sid}/trunks` with HTTP 400 (`Exotel API Version v2 not supported`). Requires KYC upgrade / Dynamic SIP enablement & LiveKit inbound/outbound SIP trunk provisioning before Mode B can place calls to cellular telephones.
+- [ ] **Quantitative Speech Latency Benchmarking:** Physical ear-to-ear human latency benchmarking across mobile networks (synthetic E2E p50=2041.85 ms verified).
 
 ---
 
@@ -197,15 +212,15 @@
 |---|---|---|---|
 | **Exotel** | KYC verification, Exophone DID, Dynamic SIP v2 trunk | **BLOCKED BY PROVIDER (Trial Account)** — HTTP 400 on `/v2/.../trunks`; 1 Exophone detected | `ExotelGateway`, `CallSessionService`, and `FakeExotelGateway` allow full offline development and testing while awaiting upgrade. |
 | **LiveKit Cloud** | Project URL, API Key, API Secret, SIP Trunks | **MEDIA VERIFIED LIVE (PASS) / SIP TRUNKS UNPROVISIONED (0 trunks)** | Two-room WebRTC passthrough & `TRANSLATED` AI bridge verified live on Cloud; SIP trunks await Exotel SIP details. |
-| **Sarvam AI** | Saaras v4 Realtime STT, Mayura v1, Bulbul v4 Flash | **VERIFIED LIVE (PASS)** | End-to-end `ta-IN <-> te-IN` voice pipeline verified live on real Sarvam endpoints (~2.04s synthetic E2E). |
+| **Sarvam AI** | Saaras v4 Realtime STT, Mayura v1, Bulbul v4 Flash | **VERIFIED LIVE (PASS)** | End-to-end `ta-IN <-> te-IN` voice pipeline verified live on real Sarvam endpoints and physical Android phones. |
 | **Firebase** | FCM project & `google-services.json` | **Configured & Verified** | Project `talkbridge-app-9414b` verified with package `com.talkbridge.prototype`; `.gitignore` enforced. |
 
 ---
 
 ## 5. Next Immediate Action
 
-Awaiting user review and provider action before next sprint (Sprint 9 hardware/release):
-1. Upgrade **Exotel** from Trial and enable **Dynamic SIP Trunking v2** + obtain SIP credentials & configure `EXOTEL_DID_E164`, `EXOTEL_SIP_*`, `EXOTEL_WEBHOOK_TOKEN`, `LIVEKIT_SIP_INBOUND_TRUNK_ID`, `LIVEKIT_SIP_OUTBOUND_TRUNK_ID`.
-2. Provision **LiveKit Cloud** Inbound SIP Trunk, Dispatch Rule, and Outbound SIP Trunk pointing to Exotel edge.
-3. Configure `FCM_SERVICE_ACCOUNT_JSON` in `services/backend/.env` for live server push dispatch.
-4. Generate Android release keystore (`apps/mobile/android/key.jks` + `key.properties`) and connect two physical Android handsets (`adb devices`) for Sprint 9 live audio/PSTN/release validation.
+Post-MVP Roadmap & Next Milestone:
+1. Upgrade **Exotel** from Trial to commercial plan, enable **Dynamic SIP Trunking v2**, and provision LiveKit SIP trunks for Mode B Regular Number PSTN testing.
+2. Deploy backend container (`Dockerfile` / `docker-compose.yml`) to permanent HTTPS hosting target (e.g. Cloud Run / Render) with `--workers 1`.
+3. Configure `FCM_SERVICE_ACCOUNT_JSON` in production environment for live server push dispatch.
+4. Generate production release keystore (`apps/mobile/android/key.jks` + `key.properties`) for official signed Play Store packaging.

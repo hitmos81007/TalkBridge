@@ -12,6 +12,7 @@
 - `INTEGRATION_VERIFIED`: Verified against real cloud dependencies (Supabase PG, LiveKit Cloud, Sarvam AI) or Docker runtime.
 - `RELEASE_BUILT`: Reproducible Android release APK built and verified (artifact size + SHA-256).
 - `DEPLOYED_VERIFIED`: Live public HTTPS deployment verified (pending hosting target).
+- `USER_VERIFIED_HARDWARE_PASS`: Physical two-phone Android test confirmed by repository owner for Mode A Internet Calling (bidirectional Tamil ↔ Telugu translation, device registration, and synchronized captions).
 - `HARDWARE_PENDING`: Software/scripts ready; requires 2 physical Android phones (`adb devices`) for final execution.
 - `PROVIDER_BLOCKED`: Blocked solely by external provider entitlement (Exotel Trial rejects Dynamic SIP v2 with HTTP 400; 0 LiveKit SIP trunks).
 - `CONFIGURATION_BLOCKED`: Software ready; requires user-provided credentials/keys (`FCM_SERVICE_ACCOUNT_JSON`, release keystore `key.jks`).
@@ -22,15 +23,15 @@
 
 | Hour | Roadmap Milestone | Implementation / Artifact | Automated / Cloud Status | Remaining Blocker |
 |---:|---|---|---|---|
-| 97–100 | 20-utterance Tamil ↔ Telugu corpus & 20-utterance Telugu ↔ Tamil evaluation | `docs/release/EVALUATION_CORPUS_40.csv`, `services/worker/tests/test_acceptance_harness.py` | `UNIT_TESTED` (synthetic harness) / `HARDWARE_PENDING` (human voice) | Requires 2 physical Android phones & fluent Tamil/Telugu speakers |
-| 101–102 | Noisy environment & accent robustness testing | `docs/release/HARDWARE_TEST_CHECKLIST.md` | `HARDWARE_PENDING` | Requires physical microphone & speaker hardware |
-| 103–104 | 10 practical pickup-task evaluation scenarios | `docs/release/PICKUP_TASK_EVALUATION.md` | `HARDWARE_PENDING` | Requires live human two-phone conversation |
-| 105–106 | End-to-end p50 / p90 latency benchmarking | `services/worker/tests/test_acceptance_harness.py` (synthetic timing) | `INTEGRATION_VERIFIED` (synthetic) / `HARDWARE_PENDING` (human) | Physical dual-phone latency run pending |
-| 107–108 | Android Doze mode & background FCM wakeup audit | `MainActivity.kt`, `AndroidManifest.xml`, `notification_service.dart` | `UNIT_TESTED` / `CONFIGURATION_BLOCKED` (`FCM_SERVICE_ACCOUNT_JSON`) / `HARDWARE_PENDING` | Live FCM server key + physical OEM phone test |
-| 109–112 | Final UI polish, Tamil/Telugu typography, honest error states | `apps/mobile/lib/screens/`, `apps/mobile/test/` | `UNIT_TESTED` | Physical phone visual inspection |
+| 97–100 | 20-utterance Tamil ↔ Telugu corpus & 20-utterance Telugu ↔ Tamil evaluation | `docs/release/EVALUATION_CORPUS_40.csv`, `services/worker/tests/test_acceptance_harness.py` | `UNIT_TESTED` (synthetic harness) / `USER_VERIFIED_HARDWARE_PASS` (Owner-confirmed phone test) | Formal 40-utterance statistical scoring across varied accents |
+| 101–102 | Noisy environment & accent robustness testing | `docs/release/HARDWARE_TEST_CHECKLIST.md` | `HARDWARE_PENDING` | Requires physical microphone & speaker acoustic testing |
+| 103–104 | 10 practical pickup-task evaluation scenarios | `docs/release/PICKUP_TASK_EVALUATION.md` | `HARDWARE_PENDING` | Live multi-scenario evaluation |
+| 105–106 | End-to-end p50 / p90 latency benchmarking | `services/worker/tests/test_acceptance_harness.py` (synthetic timing) | `INTEGRATION_VERIFIED` (synthetic) / `HARDWARE_PENDING` (human) | Physical dual-phone ear-to-ear latency benchmarking run |
+| 107–108 | Android Doze mode & background FCM wakeup audit | `MainActivity.kt`, `AndroidManifest.xml`, `notification_service.dart` | `UNIT_TESTED` / `CONFIGURATION_BLOCKED` (`FCM_SERVICE_ACCOUNT_JSON`) / `HARDWARE_PENDING` | Live FCM server key + multi-OEM phone test |
+| 109–112 | Final UI polish, Tamil/Telugu typography, honest error states | `apps/mobile/lib/screens/`, `apps/mobile/test/` | `UNIT_TESTED` | None |
 | 113–115 | Release APK signing, R8/ProGuard verification, checksum manifest | `apps/mobile/android/app/build.gradle.kts`, `docs/release/RELEASE_MANIFEST.md` | `RELEASE_BUILT` (unsigned/debug-fallback until `key.properties` provided) | User-created `key.jks` + `key.properties` for production signing |
 | 116–118 | Container build, runtime health check, HTTPS deployment runbook | `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `docs/release/DEPLOYMENT_GUIDE.md` | `INTEGRATION_VERIFIED` (local Docker) / `DEPLOYED_VERIFIED` pending host | Public HTTPS hosting target |
-| 119–120 | Demo script, troubleshooting, rollback, final archive | `docs/release/*`, `IMPLEMENTATION_COVERAGE.md`, `PROJECT_STATUS.md`, `BUILD_LOG.md` | `IMPLEMENTED` / `HARDWARE_PENDING` | Live 2-minute physical-phone demo |
+| 119–120 | Demo script, troubleshooting, rollback, final archive | `docs/release/*`, `IMPLEMENTATION_COVERAGE.md`, `PROJECT_STATUS.md`, `BUILD_LOG.md` | `IMPLEMENTED` / `USER_VERIFIED_HARDWARE_PASS` (Mode A 2-phone demo verified) | Mode B regular number phone calls pending Exotel SIP |
 
 ---
 
@@ -50,3 +51,4 @@
 - [x] **CP11:** Final Quality Gate (Flutter 139 tests + Backend 96 tests + Worker 31 tests + Docker verified)
 - [x] **CP12:** Release & Demo Package (`docs/release/` complete)
 - [x] **CP13:** Original Roadmap Reconciliation & Mandatory Final Report
+- [x] **CP14:** Official Internet Calling MVP Closure & Real-Device Validation ([TALKBRIDGE_MVP_CLOSURE_REPORT.md](docs/release/TALKBRIDGE_MVP_CLOSURE_REPORT.md) — Result: **INTERNET CALLING MVP: USER-VERIFIED WORKING PROTOTYPE** / `USER_VERIFIED_HARDWARE_PASS`)
