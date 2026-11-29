@@ -34,11 +34,14 @@ USER talkbridge
 
 WORKDIR /app/services/backend
 
+# Default port to 8000 if not specified by Railway/platform.
+ENV PORT=8000
+
 EXPOSE 8000
 
 # Liveness probe: hit the health endpoint; fail container if it returns non-2xx.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
+    CMD curl -f http://localhost:${PORT:-8000}/health || exit 1
 
 # Single worker process required for InProcessWorkerCoordinator shared state.
-CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+CMD ["sh", "-c", "uv run uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]
